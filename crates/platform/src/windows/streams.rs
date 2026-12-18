@@ -14,7 +14,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::core::PCWSTR;
 
 pub fn read_ads(path: &Path, stream: &str) -> Option<Vec<u8>> {
-    let mut full = OsString::from(path.as_os_str());
+    let mut full = OsString::from(arke_core::path::verbatim(path).as_os_str());
     full.push(":");
     full.push(stream);
     let mut wide: Vec<u16> = full.encode_wide().collect();

@@ -2,16 +2,23 @@
 //!
 //! Folders keep it in `desktop.ini` (`InfoTip`), files in the `SummaryInformation`
 //! alternate data stream written by Windows' Comment property (or in the
-//! `FolderNoteComment` stream of our own handler). Reading the stream directly also
-//! works for extensions Windows has no property handler for, and means every
-//! redraw shows the remark that is on disk now instead of a cached copy.
+//! `FolderNoteComment` stream of our own handler). When neither stream has a remark,
+//! FolderNote's fallback JSON stores are read too (media files whose property handler
+//! cannot store the comment use those). Results are cached briefly so drawing and
+//! measuring a row does not touch the disk on every frame; F5 or a FolderNote save
+//! makes the cell read the fresh value.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use gpui::SharedString;
 
 use super::Explorer;
+
+const CACHE_TTL: Duration = Duration::from_millis(400);
 
 impl Explorer {
     pub(super) fn comment_text(&self, entry: &arke_core::Entry) -> SharedString {
@@ -20,8 +27,30 @@ impl Explorer {
         };
         let path = dir.join(&*entry.name);
         let is_dir = path.is_dir();
-        read_comment(&path, is_dir).unwrap_or_default().into()
+        cached_comment(&path, is_dir).into()
     }
+}
+
+fn cached_comment(path: &Path, is_dir: bool) -> String {
+    static CACHE: OnceLock<Mutex<HashMap<String, (Instant, String)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = path.to_string_lossy().to_lowercase();
+    let now = Instant::now();
+    {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, text)) = guard.get(&key)
+            && now.duration_since(*at) < CACHE_TTL
+        {
+            return text.clone();
+        }
+    }
+    let text = read_comment(path, is_dir).unwrap_or_default();
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    guard.insert(key, (now, text.clone()));
+    if guard.len() > 4096 {
+        guard.retain(|_, (at, _)| now.duration_since(*at) < Duration::from_secs(10));
+    }
+    text
 }
 
 fn read_comment(path: &Path, is_dir: bool) -> Option<String> {
@@ -53,7 +82,7 @@ fn read_comment(path: &Path, is_dir: bool) -> Option<String> {
             }
         }
     }
-    None
+    fallback_note(path)
 }
 
 fn read_ads(path: &Path, stream: &str) -> Option<Vec<u8>> {
@@ -137,4 +166,71 @@ fn parse_summary_comment(bytes: &[u8]) -> Option<String> {
         return None;
     }
     None
+}
+
+/// Fallback notes kept by FolderNote in `%LOCALAPPDATA%\FolderNote` for files whose
+/// Windows property store cannot hold a remark (for example MP3/WAV). The files are
+/// re-read only when their size or modification time changes.
+struct FallbackStore {
+    stamp: [Option<(u64, u128)>; 2],
+    notes: HashMap<String, String>,
+}
+
+fn fallback_note(path: &Path) -> Option<String> {
+    static STORE: OnceLock<Mutex<FallbackStore>> = OnceLock::new();
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else {
+        return None;
+    };
+    let dir = Path::new(&local).join("FolderNote");
+    let files = [dir.join("note-history.json"), dir.join("file-notes.json")];
+    let stamp = [file_stamp(&files[0]), file_stamp(&files[1])];
+    let store = STORE.get_or_init(|| {
+        Mutex::new(FallbackStore {
+            stamp: [None, None],
+            notes: HashMap::new(),
+        })
+    });
+    let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.stamp != stamp {
+        let mut notes = HashMap::new();
+        // file-notes first, history second: history is the newer record.
+        for file in [&files[1], &files[0]] {
+            load_note_map(file, &mut notes);
+        }
+        guard.notes = notes;
+        guard.stamp = stamp;
+    }
+    let key = path.to_string_lossy().to_lowercase();
+    guard
+        .notes
+        .get(&key)
+        .filter(|text| !text.is_empty())
+        .cloned()
+}
+
+fn file_stamp(path: &Path) -> Option<(u64, u128)> {
+    let meta = fs::metadata(path).ok()?;
+    let modified = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some((meta.len(), modified))
+}
+
+fn load_note_map(file: &Path, out: &mut HashMap<String, String>) {
+    let Ok(text) = fs::read_to_string(file) else {
+        return;
+    };
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return;
+    };
+    for (path, note) in map {
+        if let Some(note) = note.as_str()
+            && !note.is_empty()
+        {
+            out.insert(path.to_lowercase(), note.to_owned());
+        }
+    }
 }
