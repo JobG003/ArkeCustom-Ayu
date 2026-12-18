@@ -717,6 +717,7 @@ pub(crate) enum SortBy {
     Attributes,
     Dimensions,
     Length,
+    Comment,
 }
 
 impl SortBy {
@@ -732,6 +733,7 @@ impl SortBy {
             Self::Attributes => SortColumn::Attributes,
             Self::Dimensions => SortColumn::Dimensions,
             Self::Length => SortColumn::Length,
+            Self::Comment => SortColumn::Comment,
         }
     }
 
@@ -747,6 +749,7 @@ impl SortBy {
             SortColumn::Attributes => Self::Attributes,
             SortColumn::Dimensions => Self::Dimensions,
             SortColumn::Length => Self::Length,
+            SortColumn::Comment => Self::Comment,
         }
     }
 }

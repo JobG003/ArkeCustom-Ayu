@@ -2,6 +2,8 @@
 //! folders) and the filter box and search on top of it.
 
 use rust_i18n::t;
+use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -31,15 +33,23 @@ struct SortExtras {
     dir_sizes: Option<Arc<std::collections::HashMap<Arc<str>, u64>>>,
     pixels: Option<std::collections::HashMap<Arc<str>, u64>>,
     lengths: Option<std::collections::HashMap<Arc<str>, u64>>,
+    comments: Option<HashMap<Arc<str>, Arc<str>>>,
 }
 
-/// The versions of what a sort used: folder sizes, system type names, picture sizes, lengths
-/// (`None` where unused).
-type SortRevs = (Option<u64>, Option<u32>, Option<u64>, Option<u64>);
+/// The versions of what a sort used: folder sizes, system type names, picture sizes, lengths and
+/// remarks (`None` where unused).
+type SortRevs = (Option<u64>, Option<u32>, Option<u64>, Option<u64>, Option<u64>);
 
 /// Returns a sorted copy. When sorting by size, `extras` supplies folder sizes; by Dimensions,
 /// pixel counts; by Length, lengths.
 fn sort_entries(entries: &[Entry], spec: SortSpec, extras: &SortExtras) -> Vec<Entry> {
+    if spec.column == SortColumn::Comment
+        && spec.group.is_none()
+        && spec.sections.is_none()
+        && let Some(comments) = extras.comments.as_ref()
+    {
+        return sort_entries_by_comment(entries, spec, comments);
+    }
     if extras.dir_sizes.is_none() && extras.pixels.is_none() && extras.lengths.is_none() {
         return resort(entries, spec);
     }
@@ -49,6 +59,66 @@ fn sort_entries(entries: &[Entry], spec: SortSpec, extras: &SortExtras) -> Vec<E
         extras.pixels.as_ref(),
         extras.lengths.as_ref(),
     )
+}
+
+/// Sorts by the remark column: remarks without text come last in either direction, then the
+/// case-insensitive text, then the name as a tiebreaker; folders keep their usual block.
+fn sort_entries_by_comment(
+    entries: &[Entry],
+    spec: SortSpec,
+    comments: &HashMap<Arc<str>, Arc<str>>,
+) -> Vec<Entry> {
+    let mut sorted = entries.to_vec();
+    let text_cmp = |a: &str, b: &str| {
+        a.chars()
+            .flat_map(char::to_lowercase)
+            .cmp(b.chars().flat_map(char::to_lowercase))
+    };
+    sorted.sort_by(|a, b| {
+        if !spec.mixed {
+            let lead = spec.always_first || spec.ascending;
+            match (a.is_dir_like(), b.is_dir_like()) {
+                (true, false) => {
+                    return if lead {
+                        Ordering::Less
+                    } else {
+                        Ordering::Greater
+                    };
+                }
+                (false, true) => {
+                    return if lead {
+                        Ordering::Greater
+                    } else {
+                        Ordering::Less
+                    };
+                }
+                _ => {}
+            }
+        }
+        let remark_a = comments.get(&a.name).map_or("", |s| s.as_ref());
+        let remark_b = comments.get(&b.name).map_or("", |s| s.as_ref());
+        let (blank_a, blank_b) = (remark_a.is_empty(), remark_b.is_empty());
+        if blank_a != blank_b {
+            return if blank_a {
+                Ordering::Greater
+            } else {
+                Ordering::Less
+            };
+        }
+        let mut ord = text_cmp(remark_a, remark_b);
+        if !spec.ascending {
+            ord = ord.reverse();
+        }
+        if ord != Ordering::Equal {
+            return ord;
+        }
+        let mut by_name = a.sort_key.cmp(&b.sort_key);
+        if !spec.ascending {
+            by_name = by_name.reverse();
+        }
+        by_name
+    });
+    sorted
 }
 
 /// [`Explorer::list_sort`] for a list sorted by `sort` and grouped by `grouping` in `view_mode`.
@@ -180,6 +250,8 @@ impl Explorer {
             .flatten();
         let have_lengths = sorted_by(self.resort.lengths);
         let list_sort = self.list_sort();
+        let want_comments = (list_sort.column == SortColumn::Comment).then_some(0u64);
+        let have_comments = sorted_by(self.resort.comments);
         let key = (
             model.generation,
             model.version,
@@ -196,6 +268,7 @@ impl Explorer {
             && have == want
             && have_pixels == want_pixels
             && have_lengths == want_lengths
+            && have_comments == want_comments
             && self.resort.type_names == want_type)
             || self.resort.inflight == Some(key)
         {
@@ -223,8 +296,9 @@ impl Explorer {
             dir_sizes: want.map(|_| self.folder_sizes.snapshot()),
             pixels: want_pixels.map(|_| self.reads.pixel_counts()),
             lengths: want_lengths.map(|_| self.reads.millis()),
+            comments: want_comments.map(|_| self.comment_map(&model.entries)),
         };
-        let revs = (want, want_type, want_pixels, want_lengths);
+        let revs = (want, want_type, want_pixels, want_lengths, want_comments);
         let (generation, version) = (model.generation, model.version);
         if only_sizes && model.entries.len() <= INLINE_SORT_MAX {
             // Small lists sort inline (under 1 ms) so a refresh doesn't briefly show name order.
@@ -265,7 +339,7 @@ impl Explorer {
         &mut self,
         sorted: Vec<Entry>,
         spec: SortSpec,
-        (sizes_rev, type_rev, pixels_rev, lengths_rev): SortRevs,
+        (sizes_rev, type_rev, pixels_rev, lengths_rev, comments_rev): SortRevs,
         cx: &mut Context<Self>,
     ) {
         let Some(model) = self.model.as_mut() else {
@@ -283,6 +357,7 @@ impl Explorer {
         if lengths_rev.is_some() {
             self.reads.ordered(model.generation, model.version);
         }
+        self.resort.comments = comments_rev.map(|rev| (model.generation, model.version, rev));
         self.ensure_filtered(cx);
         self.resolve_cursor();
         self.keep_arrival_in_view();

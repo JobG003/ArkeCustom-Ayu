@@ -103,7 +103,7 @@ const fn folder_order_key(order: FolderOrder) -> &'static str {
 
 /// The columns offered, in the order of the Files app's menu and then the extra ones. Link target
 /// has nothing to sort by (see `Col::sort_column`).
-pub(crate) const SORT_COLUMNS: [SortColumn; 9] = [
+pub(crate) const SORT_COLUMNS: [SortColumn; 10] = [
     SortColumn::Name,
     SortColumn::Modified,
     SortColumn::Type,
@@ -111,6 +111,7 @@ pub(crate) const SORT_COLUMNS: [SortColumn; 9] = [
     SortColumn::Created,
     SortColumn::Extension,
     SortColumn::Attributes,
+    SortColumn::Comment,
     SortColumn::Dimensions,
     SortColumn::Length,
 ];
@@ -125,6 +126,7 @@ pub(super) fn column_label(column: SortColumn) -> Cow<'static, str> {
         SortColumn::Created => t!("col.created"),
         SortColumn::Extension => t!("col.extension"),
         SortColumn::Attributes => crate::prefs::attributes_title(),
+        SortColumn::Comment => t!("col.comment"),
         SortColumn::Dimensions => t!("col.dimensions"),
         // The preview's "Length" row names it already.
         SortColumn::Length => t!("preview.duration"),
@@ -141,6 +143,7 @@ const fn column_key(column: SortColumn) -> &'static str {
         SortColumn::Created => "created",
         SortColumn::Extension => "extension",
         SortColumn::Attributes => "attributes",
+        SortColumn::Comment => "comment",
         SortColumn::Dimensions => "dimensions",
         SortColumn::Length => "length",
     }
@@ -188,7 +191,13 @@ impl GroupPick {
 pub(crate) fn group_picks(columns: &[SortColumn]) -> Vec<GroupPick> {
     [GroupPick::Off, GroupPick::BySort]
         .into_iter()
-        .chain(columns.iter().copied().map(GroupPick::By))
+        .chain(
+            columns
+                .iter()
+                .copied()
+                .filter(|column| *column != SortColumn::Comment)
+                .map(GroupPick::By),
+        )
         .chain([GroupPick::FoldersOwn])
         .collect()
 }
@@ -413,7 +422,10 @@ impl Explorer {
         !(self.off_disk()
             && matches!(
                 column,
-                SortColumn::Created | SortColumn::Dimensions | SortColumn::Length
+                SortColumn::Created
+                    | SortColumn::Comment
+                    | SortColumn::Dimensions
+                    | SortColumn::Length
             ))
     }
 

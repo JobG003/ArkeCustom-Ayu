@@ -220,6 +220,13 @@ impl Properties {
             if let Some(text) = time(loaded.details.accessed) {
                 out.push(InfoRow::time("props-accessed", t!("props.accessed"), text));
             }
+            let remark = crate::explorer::comments::comment_for_path(
+                &row.path,
+                row.entry.is_dir_like(),
+            );
+            if !remark.is_empty() {
+                out.push(InfoRow::plain("props-comment", t!("col.comment"), remark));
+            }
         }
         if loaded.unreadable > 0 {
             out.push(InfoRow::plain(

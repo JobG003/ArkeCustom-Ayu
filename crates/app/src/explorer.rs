@@ -30,7 +30,7 @@ mod bin_ask;
 mod checks;
 mod cloud;
 mod columns;
-mod comments;
+pub(crate) mod comments;
 mod compare;
 mod confirm;
 mod conflict_dialog;
@@ -1020,6 +1020,8 @@ struct Resort {
     pixels: Option<(Gen, u64, u64)>,
     /// The same for the lengths of the Length column.
     lengths: Option<(Gen, u64, u64)>,
+    /// The same for the remarks of the Comment column.
+    comments: Option<(Gen, u64, u64)>,
 }
 
 /// What the pane row decided on this frame that others act on (#474).

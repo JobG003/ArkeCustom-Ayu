@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use gpui::SharedString;
@@ -29,6 +29,30 @@ impl Explorer {
         let is_dir = path.is_dir();
         cached_comment(&path, is_dir).into()
     }
+
+    /// Every entry's non-empty remark, keyed by name, for sorting by the Comment column.
+    pub(super) fn comment_map(
+        &self,
+        entries: &[arke_core::Entry],
+    ) -> HashMap<Arc<str>, Arc<str>> {
+        let Some(dir) = self.current_path() else {
+            return HashMap::new();
+        };
+        let mut map = HashMap::new();
+        for entry in entries {
+            let path = dir.join(&*entry.name);
+            let text = cached_comment(&path, path.is_dir());
+            if !text.is_empty() {
+                map.insert(entry.name.clone(), Arc::from(text));
+            }
+        }
+        map
+    }
+}
+
+/// One path's current remark, for the properties window.
+pub(crate) fn comment_for_path(path: &Path, is_dir: bool) -> String {
+    cached_comment(path, is_dir)
 }
 
 fn cached_comment(path: &Path, is_dir: bool) -> String {

@@ -50,7 +50,10 @@ const fn property(column: SortColumn) -> PROPERTYKEY {
         SortColumn::Modified => PKEY_DateModified,
         SortColumn::Created => PKEY_DateCreated,
         // Windows' neighbors query has no pixel count or length here: by size is the nearest order.
-        SortColumn::Size | SortColumn::Dimensions | SortColumn::Length => PKEY_Size,
+        SortColumn::Size
+        | SortColumn::Dimensions
+        | SortColumn::Length
+        | SortColumn::Comment => PKEY_Size,
         SortColumn::Type | SortColumn::Extension => PKEY_ItemTypeText,
         SortColumn::Attributes => PKEY_FileAttributes,
     }

@@ -194,7 +194,8 @@ impl Col {
             Self::Attributes => S::Attributes,
             Self::Dimensions => S::Dimensions,
             Self::Length => S::Length,
-            Self::LinkTarget | Self::Comment | Self::Location | Self::Packed | Self::Ratio => return None,
+            Self::Comment => S::Comment,
+            Self::LinkTarget | Self::Location | Self::Packed | Self::Ratio => return None,
         })
     }
 
