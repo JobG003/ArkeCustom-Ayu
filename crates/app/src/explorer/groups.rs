@@ -22,7 +22,7 @@
 //!   overflowing down; when scrolled mid-row, the top slot draws the row upward).
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -426,7 +426,13 @@ fn name_group(entry: &Entry) -> String {
 
 /// Section label for an entry. `folders_apart`: folders are kept apart from files and form their
 /// own section, as they do by a column whose groups they don't go into.
-fn group_of(entry: &Entry, column: SortColumn, folders_apart: bool, today: Today) -> String {
+fn group_of(
+    entry: &Entry,
+    column: SortColumn,
+    folders_apart: bool,
+    today: Today,
+    comments: Option<&HashMap<Arc<str>, Arc<str>>>,
+) -> String {
     let dir = entry.is_dir_like();
     if dir && (folders_apart || !column.groups_folders()) {
         // Same localized "folder" label as the Type column.
@@ -435,9 +441,13 @@ fn group_of(entry: &Entry, column: SortColumn, folders_apart: bool, today: Today
     match column {
         SortColumn::Name => name_group(entry),
         SortColumn::Modified => date_group(entry.modified, today),
+        SortColumn::Comment => comments
+            .and_then(|map| map.get(&entry.name))
+            .filter(|text| !text.is_empty())
+            .map_or_else(|| t!("group.no_comment").into_owned(), |text| text.to_string()),
         // By Dimensions and Length too: those arrive in the background, so sections can't be made
         // from them without regrouping as they come; the sections are the files' types instead.
-        SortColumn::Type | SortColumn::Dimensions | SortColumn::Length | SortColumn::Comment => {
+        SortColumn::Type | SortColumn::Dimensions | SortColumn::Length => {
             arke_core::format::type_label(entry)
         }
         SortColumn::Size => size_group(entry),
@@ -462,6 +472,7 @@ fn build(
     folders_apart: bool,
     today: Today,
     collapsed: &HashSet<SharedString>,
+    comments: Option<&HashMap<Arc<str>, Arc<str>>>,
 ) -> (Vec<Row>, Vec<u32>) {
     let mut rows = Vec::with_capacity(entries.len() + 16);
     let mut row_of = Vec::with_capacity(entries.len());
@@ -471,7 +482,7 @@ fn build(
     for (ix, entry) in entries.iter().enumerate() {
         let nested = depth(ix) > 0 && current.is_some();
         if !nested {
-            let group = group_of(entry, column, folders_apart, today);
+            let group = group_of(entry, column, folders_apart, today, comments);
             if current.as_deref() != Some(group.as_str()) {
                 header_at = rows.len();
                 let label = SharedString::from(group.clone());
@@ -574,10 +585,22 @@ impl Explorer {
             return Some(Rc::clone(cached));
         }
         let exact = similar.unwrap_or(view.len());
+        let comments = basis
+            .filter(|(column, _, _)| *column == SortColumn::Comment)
+            .map(|_| self.comment_map(&view));
         let rows = basis.map_or_default(|(column, today, folders_apart)| {
             let items = &view[..exact];
             let collapsed = &self.sections.collapsed;
-            build(items, |_| 0, column, folders_apart, today, collapsed).0
+            build(
+                items,
+                |_| 0,
+                column,
+                folders_apart,
+                today,
+                collapsed,
+                comments.as_ref(),
+            )
+            .0
         });
         let mut grid = GridGroups::new(ListOf::new(&view), key, &rows, cols);
         if basis.is_none() {
@@ -699,6 +722,7 @@ impl Explorer {
         // Names only similar to the filter's text are in no section: they follow their own row
         // (`explorer/similar.rs`).
         let exact = self.similar_row().map_or(view.len(), |(at, _)| at);
+        let comments = (column == SortColumn::Comment).then(|| self.comment_map(&view));
         let (rows, row_of) = build(
             &view[..exact],
             depth,
@@ -706,6 +730,7 @@ impl Explorer {
             folders_apart,
             today,
             &self.sections.collapsed,
+            comments.as_ref(),
         );
         let hidden = hidden_ranges(&rows);
         let groups = Rc::new(Groups {
@@ -1193,6 +1218,7 @@ mod tests {
             true,
             today,
             &HashSet::new(),
+            None,
         );
         let grid = GridGroups::new(
             ListOf(std::sync::Weak::new()),
@@ -1266,6 +1292,7 @@ mod tests {
             true,
             today,
             &HashSet::new(),
+            None,
         );
         let headers: Vec<(String, usize)> = rows
             .iter()
@@ -1315,6 +1342,7 @@ mod tests {
                 apart,
                 today,
                 &HashSet::new(),
+                None,
             )
             .0
             .iter()
@@ -1370,7 +1398,7 @@ mod tests {
                     spec.date_sections().is_none() && spec.folders_apart(),
                 ),
             };
-            let rows = build(&list, |_| 0, column, apart, today, &HashSet::new()).0;
+            let rows = build(&list, |_| 0, column, apart, today, &HashSet::new(), None).0;
             let order: Vec<Arc<str>> = list.iter().map(|e| Arc::clone(&e.name)).collect();
             (order, rows)
         };
@@ -1421,7 +1449,7 @@ mod tests {
             Entry::new("banana.txt", EntryKind::File, 1, None, 0),
         ];
         let collapsed: HashSet<SharedString> = [SharedString::from("A")].into_iter().collect();
-        let (rows, row_of) = build(&entries, |_| 0, SortColumn::Name, true, today, &collapsed);
+        let (rows, row_of) = build(&entries, |_| 0, SortColumn::Name, true, today, &collapsed, None);
         // Three headers and the two items outside A.
         assert_eq!(rows.len(), 5);
         assert!(matches!(
@@ -1450,7 +1478,7 @@ mod tests {
             entries.push(Entry::new(name, EntryKind::File, 1, None, 0));
         }
         let collapsed: HashSet<SharedString> = [SharedString::from("A")].into_iter().collect();
-        let (rows, _) = build(&entries, |_| 0, SortColumn::Name, true, today, &collapsed);
+        let (rows, _) = build(&entries, |_| 0, SortColumn::Name, true, today, &collapsed, None);
         let grid = GridGroups::new(
             ListOf(std::sync::Weak::new()),
             (Some((SortColumn::Name, true, 0)), 3),

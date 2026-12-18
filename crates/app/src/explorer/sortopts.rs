@@ -191,13 +191,7 @@ impl GroupPick {
 pub(crate) fn group_picks(columns: &[SortColumn]) -> Vec<GroupPick> {
     [GroupPick::Off, GroupPick::BySort]
         .into_iter()
-        .chain(
-            columns
-                .iter()
-                .copied()
-                .filter(|column| *column != SortColumn::Comment)
-                .map(GroupPick::By),
-        )
+        .chain(columns.iter().copied().map(GroupPick::By))
         .chain([GroupPick::FoldersOwn])
         .collect()
 }

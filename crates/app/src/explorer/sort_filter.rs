@@ -43,9 +43,11 @@ type SortRevs = (Option<u64>, Option<u32>, Option<u64>, Option<u64>, Option<u64>
 /// Returns a sorted copy. When sorting by size, `extras` supplies folder sizes; by Dimensions,
 /// pixel counts; by Length, lengths.
 fn sort_entries(entries: &[Entry], spec: SortSpec, extras: &SortExtras) -> Vec<Entry> {
-    if spec.column == SortColumn::Comment
+    let comment_group = spec.group.is_some_and(|g| g.column == SortColumn::Comment);
+    let comment_sort = spec.column == SortColumn::Comment
         && spec.group.is_none()
-        && spec.sections.is_none()
+        && spec.sections.is_none();
+    if (comment_sort || comment_group)
         && let Some(comments) = extras.comments.as_ref()
     {
         return sort_entries_by_comment(entries, spec, comments);
@@ -69,6 +71,13 @@ fn sort_entries_by_comment(
     comments: &HashMap<Arc<str>, Arc<str>>,
 ) -> Vec<Entry> {
     let mut sorted = entries.to_vec();
+    let group_by_comment = spec.group.is_some_and(|g| g.column == SortColumn::Comment);
+    let comment_ascending = if group_by_comment {
+        spec.group.map_or(true, |g| g.ascending)
+    } else {
+        spec.ascending
+    };
+    let name_ascending = if group_by_comment { true } else { spec.ascending };
     let text_cmp = |a: &str, b: &str| {
         a.chars()
             .flat_map(char::to_lowercase)
@@ -106,14 +115,14 @@ fn sort_entries_by_comment(
             };
         }
         let mut ord = text_cmp(remark_a, remark_b);
-        if !spec.ascending {
+        if !comment_ascending {
             ord = ord.reverse();
         }
         if ord != Ordering::Equal {
             return ord;
         }
         let mut by_name = a.sort_key.cmp(&b.sort_key);
-        if !spec.ascending {
+        if !name_ascending {
             by_name = by_name.reverse();
         }
         by_name
@@ -250,7 +259,9 @@ impl Explorer {
             .flatten();
         let have_lengths = sorted_by(self.resort.lengths);
         let list_sort = self.list_sort();
-        let want_comments = (list_sort.column == SortColumn::Comment).then_some(0u64);
+        let needs_comments = list_sort.column == SortColumn::Comment
+            || list_sort.group.is_some_and(|g| g.column == SortColumn::Comment);
+        let want_comments = needs_comments.then_some(0u64);
         let have_comments = sorted_by(self.resort.comments);
         let key = (
             model.generation,
