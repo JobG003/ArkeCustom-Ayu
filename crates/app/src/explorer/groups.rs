@@ -444,7 +444,10 @@ fn group_of(
         SortColumn::Comment => comments
             .and_then(|map| map.get(&entry.name))
             .filter(|text| !text.is_empty())
-            .map_or_else(|| t!("group.no_comment").into_owned(), |text| text.to_string()),
+            .map_or_else(
+                || t!("group.no_comment").into_owned(),
+                |_| t!("group.has_comment").into_owned(),
+            ),
         // By Dimensions and Length too: those arrive in the background, so sections can't be made
         // from them without regrouping as they come; the sections are the files' types instead.
         SortColumn::Type | SortColumn::Dimensions | SortColumn::Length => {

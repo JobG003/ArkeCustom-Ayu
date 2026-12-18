@@ -52,7 +52,7 @@ impl SortColumn {
     /// (#1814, #286). By the other columns they make a group of their own in any case.
     #[must_use]
     pub const fn groups_folders(self) -> bool {
-        matches!(self, Self::Name | Self::Modified | Self::Created)
+        matches!(self, Self::Name | Self::Modified | Self::Created | Self::Comment)
     }
 }
 

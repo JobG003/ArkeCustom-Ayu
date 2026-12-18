@@ -2403,6 +2403,10 @@ group.no_comment:
   en: No remark
   zh-TW: 無備註
   zh-CN: 无备注
+group.has_comment:
+  en: Has remark
+  zh-TW: 有備註
+  zh-CN: 有备注
 group.size_empty:
   en: Empty (0 KB)
   zh-TW: 空的（0 KB）

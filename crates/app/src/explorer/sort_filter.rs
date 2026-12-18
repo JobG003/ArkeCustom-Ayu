@@ -77,6 +77,7 @@ fn sort_entries_by_comment(
     } else {
         spec.ascending
     };
+    let folders_join = spec.group.is_some_and(|g| g.folders_join());
     let name_ascending = if group_by_comment { true } else { spec.ascending };
     let text_cmp = |a: &str, b: &str| {
         a.chars()
@@ -84,7 +85,7 @@ fn sort_entries_by_comment(
             .cmp(b.chars().flat_map(char::to_lowercase))
     };
     sorted.sort_by(|a, b| {
-        if !spec.mixed {
+        if !spec.mixed && !folders_join {
             let lead = spec.always_first || spec.ascending;
             match (a.is_dir_like(), b.is_dir_like()) {
                 (true, false) => {
@@ -175,6 +176,17 @@ pub(super) fn sectioned_sort(
     if sort.column == SortColumn::Name {
         spec.group = Some(GroupKey {
             column: SortColumn::Name,
+            ascending: sort.ascending,
+            folders_own: grouping.folders_own,
+            days,
+        });
+        return spec;
+    }
+    // By remark the sections are "has a remark" and "no remark", with folders going into those
+    // groups unless "Folders as their own group" is on.
+    if sort.column == SortColumn::Comment {
+        spec.group = Some(GroupKey {
+            column: SortColumn::Comment,
             ascending: sort.ascending,
             folders_own: grouping.folders_own,
             days,
