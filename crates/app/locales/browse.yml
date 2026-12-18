@@ -2801,6 +2801,10 @@ col.link_target:
   it: Destinazione del collegamento
   pl: Cel łącza
   uk: Ціль посилання
+col.comment:
+  en: "Remark"
+  zh-TW: "備註"
+  zh-CN: "备注"
 col.dimensions:
   en: Dimensions
   zh-TW: 影像尺寸

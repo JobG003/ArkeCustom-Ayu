@@ -174,6 +174,8 @@ pub(crate) enum MenuCommand {
     Copy,
     Paste,
     Rename,
+    /// Open FolderNote's remark editor for the selected items.
+    Remark,
     Delete,
     /// Delete's key with Shift: no Recycle Bin, after asking (Shift+Delete).
     DeleteForever,
@@ -349,6 +351,7 @@ pub(crate) const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::Copy | C::CopyAddress | C::DropCopy | C::CopyToPeer | C::CopyText => Icon::Copy,
         C::Paste => Icon::Paste,
         C::Rename | C::EditAddress => Icon::Rename,
+        C::Remark => Icon::Info,
         C::Delete | C::DeleteForever | C::ClearHistory | C::DropRecycle | C::DropDelete => {
             Icon::Trash
         }

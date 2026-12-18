@@ -269,6 +269,7 @@ impl Explorer {
                 .map_or_default(|target| target.to_string()),
             Col::Dimensions => self.dimensions_text(entry).to_string(),
             Col::Length => self.length_text(entry).to_string(),
+            Col::Comment => self.comment_text(entry).to_string(),
             Col::Packed => self.packed_text(entry),
             Col::Ratio => self.ratio_text(entry),
             Col::Size if entry.is_dir_like() => {

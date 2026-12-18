@@ -780,6 +780,7 @@ pub(crate) struct ColumnWidths {
     pub(crate) link_target: Option<u16>,
     pub(crate) dimensions: Option<u16>,
     pub(crate) length: Option<u16>,
+    pub(crate) comment: Option<u16>,
     pub(crate) location: Option<u16>,
     /// Those of a zip, written once the user sized them: most files never have them.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -806,6 +807,7 @@ impl ColumnWidths {
             Col::LinkTarget => self.link_target,
             Col::Dimensions => self.dimensions,
             Col::Length => self.length,
+            Col::Comment => self.comment,
             Col::Location => self.location,
             Col::Packed => self.packed,
             Col::Ratio => self.ratio,
@@ -825,6 +827,7 @@ impl ColumnWidths {
             Col::LinkTarget => &mut self.link_target,
             Col::Dimensions => &mut self.dimensions,
             Col::Length => &mut self.length,
+            Col::Comment => &mut self.comment,
             Col::Location => &mut self.location,
             Col::Packed => &mut self.packed,
             Col::Ratio => &mut self.ratio,
@@ -1252,6 +1255,7 @@ pub(crate) struct Settings {
     pub(crate) show_link_target: bool,
     pub(crate) show_dimensions: bool,
     pub(crate) show_length: bool,
+    pub(crate) show_comment: bool,
     /// Details columns after Name, left to right, as dragged in the header (`prefs::Col` keys).
     /// Unknown keys are ignored and missing columns keep their default place, so files from
     /// other versions still load.
@@ -1487,6 +1491,7 @@ impl Default for Settings {
             show_link_target: false,
             show_dimensions: false,
             show_length: false,
+            show_comment: true,
             column_order: Vec::new(),
             decimal_sizes: false,
             kb_sizes: false,

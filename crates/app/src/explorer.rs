@@ -30,6 +30,7 @@ mod bin_ask;
 mod checks;
 mod cloud;
 mod columns;
+mod comments;
 mod compare;
 mod confirm;
 mod conflict_dialog;
