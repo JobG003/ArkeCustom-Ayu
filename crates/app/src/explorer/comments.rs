@@ -55,18 +55,17 @@ fn cached_comment(path: &Path, is_dir: bool) -> String {
 
 fn read_comment(path: &Path, is_dir: bool) -> Option<String> {
     if is_dir {
-        let bytes = fs::read(path.join("desktop.ini")).ok()?;
-        let text = decode_ini(&bytes);
-        for line in text.lines() {
-            let line = line.trim();
-            if let Some(value) = line.strip_prefix("InfoTip=") {
-                let value = value.trim().trim_matches('"').trim();
-                if !value.is_empty() {
-                    return Some(value.to_owned());
-                }
+        let value = fs::read(path.join("desktop.ini"))
+            .ok()
+            .map(|bytes| parse_infotip(&decode_ini(&bytes)))
+            .unwrap_or_default();
+        if !value.is_empty() {
+            if looks_encoded(&value) {
+                return fallback_note(path);
             }
+            return Some(value);
         }
-        return None;
+        return fallback_note(path);
     }
     if let Some(bytes) = read_ads(path, "\u{5}SummaryInformation")
         && let Some(comment) = parse_summary_comment(&bytes)
@@ -99,15 +98,80 @@ fn decode_ini(bytes: &[u8]) -> String {
             .collect();
         return String::from_utf16_lossy(&units);
     }
+    if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        let units: Vec<u16> = rest
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| u16::from_be_bytes(pair))
+            .collect();
+        return String::from_utf16_lossy(&units);
+    }
     if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         return String::from_utf8_lossy(rest).into_owned();
     }
-    if !bytes.is_ascii()
-        && let Ok(text) = std::str::from_utf8(bytes)
+    // UTF-16LE without a byte-order mark: every other byte of the ASCII parts is zero.
+    if bytes.len() >= 4
+        && bytes.len() % 2 == 0
+        && bytes.iter().skip(1).step_by(2).any(|&b| b == 0)
     {
+        let units: Vec<u16> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| u16::from_le_bytes(pair))
+            .collect();
+        return String::from_utf16_lossy(&units);
+    }
+    if let Ok(text) = std::str::from_utf8(bytes) {
         return text.to_owned();
     }
     arke_platform::windows::text::decode(bytes, 0)
+}
+
+/// The folder's `InfoTip`: `[.ShellClassInfo]` wins over any other section.
+fn parse_infotip(text: &str) -> String {
+    let mut section = "";
+    let mut primary = String::new();
+    let mut other = String::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.len() >= 2 && line.starts_with('[') && line.ends_with(']') {
+            section = line[1..line.len() - 1].trim();
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if !key.trim().eq_ignore_ascii_case("InfoTip") {
+            continue;
+        }
+        let value = value.trim().trim_matches('"').trim();
+        if value.is_empty() {
+            continue;
+        }
+        if section.eq_ignore_ascii_case(".ShellClassInfo") {
+            if primary.is_empty() {
+                primary = value.to_owned();
+            }
+        } else if other.is_empty() {
+            other = value.to_owned();
+        }
+    }
+    if primary.is_empty() { other } else { primary }
+}
+
+/// Ours or Windows' encoded InfoTip (for example `+UqBsuQ-`): plain ASCII tokens with `+` and a
+/// trailing `-`. Those are not the user's text; FolderNote's history has the readable remark.
+fn looks_encoded(value: &str) -> bool {
+    value.len() >= 4
+        && value.is_ascii()
+        && !value.chars().any(|c| c.is_whitespace())
+        && value.contains('+')
+        && value.ends_with('-')
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'-' | b'=' | b'_'))
 }
 
 /// The Comment (`PIDSI_COMMENT`, id 6) of an OLE summary-information stream.
