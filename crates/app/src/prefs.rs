@@ -797,6 +797,7 @@ mod tests {
                 Col::LinkTarget,
                 Col::Dimensions,
                 Col::Length,
+                Col::Comment,
                 Col::Modified,
                 Col::Created,
             ]

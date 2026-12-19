@@ -13,6 +13,7 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::core::PCWSTR;
 
+/// The bytes of `stream` on `path`, or `None` when the stream is not there.
 pub fn read_ads(path: &Path, stream: &str) -> Option<Vec<u8>> {
     let mut full = OsString::from(arke_core::path::verbatim(path).as_os_str());
     full.push(":");

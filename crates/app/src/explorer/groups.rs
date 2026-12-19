@@ -441,13 +441,7 @@ fn group_of(
     match column {
         SortColumn::Name => name_group(entry),
         SortColumn::Modified => date_group(entry.modified, today),
-        SortColumn::Comment => comments
-            .and_then(|map| map.get(&entry.name))
-            .filter(|text| !text.is_empty())
-            .map_or_else(
-                || t!("group.no_comment").into_owned(),
-                |_| t!("group.has_comment").into_owned(),
-            ),
+        SortColumn::Comment => super::remark_ayu::group_label(&entry.name, comments),
         // By Dimensions and Length too: those arrive in the background, so sections can't be made
         // from them without regrouping as they come; the sections are the files' types instead.
         SortColumn::Type | SortColumn::Dimensions | SortColumn::Length => {
@@ -1452,7 +1446,15 @@ mod tests {
             Entry::new("banana.txt", EntryKind::File, 1, None, 0),
         ];
         let collapsed: HashSet<SharedString> = [SharedString::from("A")].into_iter().collect();
-        let (rows, row_of) = build(&entries, |_| 0, SortColumn::Name, true, today, &collapsed, None);
+        let (rows, row_of) = build(
+            &entries,
+            |_| 0,
+            SortColumn::Name,
+            true,
+            today,
+            &collapsed,
+            None,
+        );
         // Three headers and the two items outside A.
         assert_eq!(rows.len(), 5);
         assert!(matches!(
@@ -1481,7 +1483,15 @@ mod tests {
             entries.push(Entry::new(name, EntryKind::File, 1, None, 0));
         }
         let collapsed: HashSet<SharedString> = [SharedString::from("A")].into_iter().collect();
-        let (rows, _) = build(&entries, |_| 0, SortColumn::Name, true, today, &collapsed, None);
+        let (rows, _) = build(
+            &entries,
+            |_| 0,
+            SortColumn::Name,
+            true,
+            today,
+            &collapsed,
+            None,
+        );
         let grid = GridGroups::new(
             ListOf(std::sync::Weak::new()),
             (Some((SortColumn::Name, true, 0)), 3),

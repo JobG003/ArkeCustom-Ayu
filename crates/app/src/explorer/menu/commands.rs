@@ -598,44 +598,6 @@ impl Explorer {
         });
     }
 
-    /// Opens FolderNote for the selected files and folders. Once it closes, Arke's
-    /// windows are refreshed so the Comment column reads the remarks that were just saved.
-    fn open_remark_dialog(&self, targets: &[(PathBuf, bool)], cx: &mut Context<Self>) {
-        let exe = folder_note_exe();
-        let Some(exe) = exe else {
-            let _ = self.events_tx.send(AppEvent::Notice(Err(
-                "FolderNote.exe not found (put it beside Arke or set FOLDERNOTE_EXE)".to_owned(),
-            )));
-            cx.notify();
-            return;
-        };
-        let paths: Vec<PathBuf> = targets.iter().map(|(p, _)| p.clone()).collect();
-        let tx = self.events_tx.clone();
-        spawn_thread("remark", move || {
-            let mut command = std::process::Command::new(&exe);
-            for path in &paths {
-                command.arg(path);
-            }
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                command.creation_flags(0x0800_0000);
-            }
-            match command.spawn() {
-                Ok(mut child) => {
-                    let _ = child.wait();
-                    refresh_arke_windows();
-                }
-                Err(error) => {
-                    let _ = tx.send(AppEvent::Notice(Err(format!(
-                        "FolderNote failed to start: {error}"
-                    ))));
-                }
-            }
-        });
-        cx.notify();
-    }
-
     /// Arke's own Properties window for `targets` (full path, whether it is a folder). None for
     /// items on a server, whose menu has no Properties either: the window would walk their folders
     /// and read their pictures, which means downloading them. Of items in an archive it shows what
@@ -652,64 +614,3 @@ impl Explorer {
         });
     }
 }
-
-/// Finds FolderNote without storing a personal path in the source: `FOLDERNOTE_EXE`, then
-/// beside Arke (`FolderNote.exe` or in a `FolderNote` folder).
-fn folder_note_exe() -> Option<PathBuf> {
-    if let Ok(path) = std::env::var("FOLDERNOTE_EXE") {
-        let path = PathBuf::from(path);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    let base = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    [
-        "FolderNote.exe",
-        "FolderNote\\FolderNote.exe",
-        "folder-note\\FolderNote.exe",
-    ]
-    .into_iter()
-    .map(|rel| base.join(rel))
-    .find(|path| path.is_file())
-}
-
-/// Refreshes the visible Arke windows without closing or replacing them: F5 re-lists the
-/// folder, and the Comment column reads each remark from disk again while drawing.
-#[cfg(windows)]
-fn refresh_arke_windows() {
-    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-    use windows::core::BOOL;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowTextW, IsWindowVisible, PostMessageW, WM_KEYDOWN, WM_KEYUP,
-    };
-    unsafe extern "system" fn callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        let found: &mut Vec<HWND> = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
-        let mut buf = [0u16; 512];
-        let len = unsafe { GetWindowTextW(hwnd, &mut buf) };
-        if len > 0 {
-            let title = String::from_utf16_lossy(&buf[..len as usize]);
-            if title.contains("Arke") {
-                found.push(hwnd);
-            }
-        }
-        BOOL(1)
-    }
-    let mut found: Vec<HWND> = Vec::new();
-    unsafe {
-        let _ = EnumWindows(
-            Some(callback),
-            LPARAM((&mut found as *mut Vec<HWND>) as isize),
-        );
-    }
-    for hwnd in found {
-        if unsafe { IsWindowVisible(hwnd).as_bool() } {
-            unsafe {
-                let _ = PostMessageW(Some(hwnd), WM_KEYDOWN, WPARAM(0x74), LPARAM(0));
-                let _ = PostMessageW(Some(hwnd), WM_KEYUP, WPARAM(0x74), LPARAM(0));
-            }
-        }
-    }
-}
-
-#[cfg(not(windows))]
-fn refresh_arke_windows() {}

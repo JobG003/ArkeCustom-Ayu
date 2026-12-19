@@ -30,7 +30,6 @@ mod bin_ask;
 mod checks;
 mod cloud;
 mod columns;
-pub(crate) mod comments;
 mod compare;
 mod confirm;
 mod conflict_dialog;
@@ -74,6 +73,7 @@ pub(crate) mod photos;
 mod preview;
 mod reads;
 mod refresh_flash;
+pub(crate) mod remark_ayu;
 pub(crate) mod restore_undo;
 #[cfg(test)]
 pub(crate) use refresh_flash::TINT as REFRESH_TINT;

@@ -2,7 +2,6 @@
 //! folders) and the filter box and search on top of it.
 
 use rust_i18n::t;
-use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -38,19 +37,24 @@ struct SortExtras {
 
 /// The versions of what a sort used: folder sizes, system type names, picture sizes, lengths and
 /// remarks (`None` where unused).
-type SortRevs = (Option<u64>, Option<u32>, Option<u64>, Option<u64>, Option<u64>);
+type SortRevs = (
+    Option<u64>,
+    Option<u32>,
+    Option<u64>,
+    Option<u64>,
+    Option<u64>,
+);
 
 /// Returns a sorted copy. When sorting by size, `extras` supplies folder sizes; by Dimensions,
 /// pixel counts; by Length, lengths.
 fn sort_entries(entries: &[Entry], spec: SortSpec, extras: &SortExtras) -> Vec<Entry> {
     let comment_group = spec.group.is_some_and(|g| g.column == SortColumn::Comment);
-    let comment_sort = spec.column == SortColumn::Comment
-        && spec.group.is_none()
-        && spec.sections.is_none();
+    let comment_sort =
+        spec.column == SortColumn::Comment && spec.group.is_none() && spec.sections.is_none();
     if (comment_sort || comment_group)
         && let Some(comments) = extras.comments.as_ref()
     {
-        return sort_entries_by_comment(entries, spec, comments);
+        return super::remark_ayu::sort_entries_by_comment(entries, spec, comments);
     }
     if extras.dir_sizes.is_none() && extras.pixels.is_none() && extras.lengths.is_none() {
         return resort(entries, spec);
@@ -61,74 +65,6 @@ fn sort_entries(entries: &[Entry], spec: SortSpec, extras: &SortExtras) -> Vec<E
         extras.pixels.as_ref(),
         extras.lengths.as_ref(),
     )
-}
-
-/// Sorts by the remark column: remarks without text come last in either direction, then the
-/// case-insensitive text, then the name as a tiebreaker; folders keep their usual block.
-fn sort_entries_by_comment(
-    entries: &[Entry],
-    spec: SortSpec,
-    comments: &HashMap<Arc<str>, Arc<str>>,
-) -> Vec<Entry> {
-    let mut sorted = entries.to_vec();
-    let group_by_comment = spec.group.is_some_and(|g| g.column == SortColumn::Comment);
-    let comment_ascending = if group_by_comment {
-        spec.group.map_or(true, |g| g.ascending)
-    } else {
-        spec.ascending
-    };
-    let folders_join = spec.group.is_some_and(|g| g.folders_join());
-    let name_ascending = if group_by_comment { true } else { spec.ascending };
-    let text_cmp = |a: &str, b: &str| {
-        a.chars()
-            .flat_map(char::to_lowercase)
-            .cmp(b.chars().flat_map(char::to_lowercase))
-    };
-    sorted.sort_by(|a, b| {
-        if !spec.mixed && !folders_join {
-            let lead = spec.always_first || spec.ascending;
-            match (a.is_dir_like(), b.is_dir_like()) {
-                (true, false) => {
-                    return if lead {
-                        Ordering::Less
-                    } else {
-                        Ordering::Greater
-                    };
-                }
-                (false, true) => {
-                    return if lead {
-                        Ordering::Greater
-                    } else {
-                        Ordering::Less
-                    };
-                }
-                _ => {}
-            }
-        }
-        let remark_a = comments.get(&a.name).map_or("", |s| s.as_ref());
-        let remark_b = comments.get(&b.name).map_or("", |s| s.as_ref());
-        let (blank_a, blank_b) = (remark_a.is_empty(), remark_b.is_empty());
-        if blank_a != blank_b {
-            return if blank_a {
-                Ordering::Greater
-            } else {
-                Ordering::Less
-            };
-        }
-        let mut ord = text_cmp(remark_a, remark_b);
-        if !comment_ascending {
-            ord = ord.reverse();
-        }
-        if ord != Ordering::Equal {
-            return ord;
-        }
-        let mut by_name = a.sort_key.cmp(&b.sort_key);
-        if !name_ascending {
-            by_name = by_name.reverse();
-        }
-        by_name
-    });
-    sorted
 }
 
 /// [`Explorer::list_sort`] for a list sorted by `sort` and grouped by `grouping` in `view_mode`.
@@ -272,7 +208,9 @@ impl Explorer {
         let have_lengths = sorted_by(self.resort.lengths);
         let list_sort = self.list_sort();
         let needs_comments = list_sort.column == SortColumn::Comment
-            || list_sort.group.is_some_and(|g| g.column == SortColumn::Comment);
+            || list_sort
+                .group
+                .is_some_and(|g| g.column == SortColumn::Comment);
         let want_comments = needs_comments.then_some(0u64);
         let have_comments = sorted_by(self.resort.comments);
         let key = (
