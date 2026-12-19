@@ -41,13 +41,13 @@ pub(crate) struct RemarkEditor {
     open: Option<Open>,
 }
 
-/// The remark being written: whose it is, and the box that holds it.
+/// The remark being written: whose they are, and the box that holds it.
 #[cfg(has_remark_ayu)]
 struct Open {
-    path: PathBuf,
-    is_dir: bool,
+    /// 本次编辑的目标：单选一个，多选一次改同一段备注。
+    targets: Vec<(PathBuf, bool)>,
     input: Entity<TextInput>,
-    /// 打开时已存在的备注是否非空；有备注才显示“清除备注”。
+    /// 打开时已有备注是否非空（多选时任意一项有备注就算）；有备注才显示“清除备注”。
     has_remark: bool,
     /// 是否正在问“确定清除吗”；确认前不改文件。
     confirming_clear: bool,
@@ -57,20 +57,19 @@ struct Open {
 
 #[cfg(has_remark_ayu)]
 impl Explorer {
-    /// Opens the editor on the remark of the first of `targets` (the first row of the selection).
-    /// Nothing on the disk is read or written here: the box starts with the remark the sheet in
-    /// memory holds, and only the save writes.
+    /// 打开备注编辑框：单选编辑一个目标，多选批量编辑同一段备注。
+    /// 这里不读写磁盘：输入框只取内存里的备注表，真正的写入留到保存或确认清除时。
     pub(crate) fn open_remark_dialog(
         &mut self,
         targets: &[(PathBuf, bool)],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((path, is_dir)) = targets.first().cloned() else {
+        if targets.is_empty() {
             return;
-        };
-        let text = super::remark_ayu::comment_for_path(&path, is_dir);
-        let has_remark = !text.trim().is_empty();
+        }
+        let targets = targets.to_vec();
+        let (text, has_remark) = self.initial_remark_for_targets(&targets);
         let input = cx.new(|cx| {
             let mut input = TextInput::new(String::default(), cx);
             input.set_text(text, cx);
@@ -86,14 +85,60 @@ impl Explorer {
         ];
         window.focus(&input.read(cx).focus_handle(cx), cx);
         self.remark_editor.open = Some(Open {
-            path,
-            is_dir,
+            targets,
             input,
             has_remark,
             confirming_clear: false,
             _events: events,
         });
         cx.notify();
+    }
+
+    /// 打开编辑框时的初始备注和“有没有备注”。
+    /// 单选沿用原来的单路径取值；多选只查当前目录内存备注表，不逐项读盘：
+    /// 全部选中项备注相同才预填，只要有一项已有备注就允许清除。
+    fn initial_remark_for_targets(&self, targets: &[(PathBuf, bool)]) -> (String, bool) {
+        if let [(path, is_dir)] = targets {
+            let text = super::remark_ayu::comment_for_path(path, *is_dir);
+            let has_remark = !text.trim().is_empty();
+            return (text, has_remark);
+        }
+        let Some(model) = self.model.as_ref() else {
+            return (String::new(), false);
+        };
+        let Some(notes) = self.comment_map() else {
+            return (String::new(), false);
+        };
+        let mut any = false;
+        let mut all_same = true;
+        let mut first: Option<Option<&str>> = None;
+        for (path, _) in targets {
+            if path.parent() != Some(model.path.as_path()) {
+                return (String::new(), false);
+            }
+            let Some(name) = path.file_name() else {
+                return (String::new(), false);
+            };
+            let name = name.to_string_lossy();
+            let note = notes
+                .get(name.as_ref())
+                .map(|text| text.as_ref())
+                .filter(|text| !text.is_empty());
+            if note.is_some() {
+                any = true;
+            }
+            match first {
+                None => first = Some(note),
+                Some(prev) if prev == note => {}
+                Some(_) => all_same = false,
+            }
+        }
+        let text = if all_same {
+            first.flatten().unwrap_or("").to_owned()
+        } else {
+            String::new()
+        };
+        (text, any)
     }
 
     /// 按 Enter 或点保存：在清除确认里执行清除，在编辑状态保存输入。
@@ -131,7 +176,8 @@ impl Explorer {
             return;
         };
         let text = open.input.read(cx).text().trim().to_owned();
-        let (path, is_dir, has_remark) = (open.path.clone(), open.is_dir, open.has_remark);
+        let targets = open.targets.clone();
+        let has_remark = open.has_remark;
         if text.is_empty() {
             if has_remark {
                 self.ask_clear_remark(cx);
@@ -141,15 +187,21 @@ impl Explorer {
             }
             return;
         }
-        match Self::save_comment(&path, is_dir, &text) {
-            Ok(()) => {
-                self.remark_editor.open = None;
-                self.forget_remarks(cx);
+        if let [(path, is_dir)] = targets.as_slice() {
+            match Self::save_comment(path, *is_dir, &text) {
+                Ok(()) => {
+                    self.remark_editor.open = None;
+                    self.forget_remarks(cx);
+                }
+                Err(error) => {
+                    let _ = self.events_tx.send(AppEvent::Notice(Err(error)));
+                }
             }
-            Err(error) => {
-                let _ = self.events_tx.send(AppEvent::Notice(Err(error)));
-            }
+            cx.notify();
+            return;
         }
+        self.remark_editor.open = None;
+        self.start_saving_remarks(targets, text, cx);
         cx.notify();
     }
 
@@ -179,7 +231,7 @@ impl Explorer {
             return;
         };
         if open.has_remark {
-            self.start_clearing_remarks(vec![(open.path, open.is_dir)], cx);
+            self.start_clearing_remarks(open.targets, cx);
         } else {
             cx.notify();
         }
@@ -211,13 +263,23 @@ impl Explorer {
         let focus = open.input.read(cx).focus_handle(cx);
         let focused = focus.is_focused(window);
         let input = open.input.clone();
-        let path = open.path.display().to_string();
+        let count = open.targets.len();
+        let target_label = if let [(path, _)] = open.targets.as_slice() {
+            path.display().to_string()
+        } else {
+            t!(
+                "remark.selected_many",
+                count = arke_core::format::format_count(count)
+            )
+            .into_owned()
+        };
+        let single_name = open
+            .targets
+            .first()
+            .and_then(|(path, _)| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned());
         let confirming = open.confirming_clear;
         let has_remark = open.has_remark;
-        let name = open.path.file_name().map_or_else(
-            || open.path.display().to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        );
         // A box tall enough to read a few lines of a remark in, on the accent's line while it has
         // the keyboard, as every other field in Arke.
         let field = div()
@@ -293,7 +355,19 @@ impl Explorer {
             t!("menu.remark").into_owned()
         };
         let hint = if confirming {
-            t!("confirm.clear_remark_one", name = name).into_owned()
+            if count == 1 {
+                t!(
+                    "confirm.clear_remark_one",
+                    name = single_name.unwrap_or_default()
+                )
+                .into_owned()
+            } else {
+                t!(
+                    "confirm.clear_remark_many",
+                    count = arke_core::format::format_count(count)
+                )
+                .into_owned()
+            }
         } else {
             t!("menu.remark_hint").into_owned()
         };
@@ -309,7 +383,7 @@ impl Explorer {
                     .text_size(theme::fs_12())
                     .text_color(theme::text_muted())
                     .truncate()
-                    .child(path),
+                    .child(target_label),
             )
             .child(field)
             .child(

@@ -576,6 +576,51 @@ impl Explorer {
         }
     }
 
+    /// 多选保存：后台逐项写入同一段备注，写完刷新窗口并报告成功/失败条数。
+    /// 单条保存仍走原来的同步路径；这里避免多选时在界面线程逐项写盘。
+    pub(crate) fn start_saving_remarks(
+        &self,
+        targets: Vec<(PathBuf, bool)>,
+        text: String,
+        cx: &mut Context<Self>,
+    ) {
+        let tx = self.events_tx.clone();
+        spawn_thread("remark-save", move || {
+            let mut saved = 0usize;
+            let mut failed = 0usize;
+            let mut first_error: Option<String> = None;
+            for (path, is_dir) in &targets {
+                match Self::save_comment(path, *is_dir, &text) {
+                    Ok(()) => saved += 1,
+                    Err(error) => {
+                        failed += 1;
+                        if first_error.is_none() {
+                            first_error = Some(format!("{}: {error}", path.display()));
+                        }
+                    }
+                }
+            }
+            if saved > 0 {
+                refresh_arke_windows();
+            }
+            if failed > 0 {
+                let error = first_error.unwrap_or_default();
+                let _ = tx.send(AppEvent::Notice(Err(t!(
+                    "remark.save_partial",
+                    saved = saved,
+                    failed = failed,
+                    error = error
+                )
+                .into_owned())));
+            } else {
+                let _ = tx.send(AppEvent::Notice(Ok(
+                    t!("remark.saved_many", count = saved).into_owned()
+                )));
+            }
+        });
+        cx.notify();
+    }
+
     /// A remark was just written: the sheet on screen no longer matches the disk, so it goes and
     /// the next frame reads the folder again (`ensure_remarks`).
     pub(super) fn forget_remarks(&mut self, cx: &mut Context<Self>) {

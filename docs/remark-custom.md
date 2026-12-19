@@ -10,10 +10,11 @@
 
 **写备注在 Arke 自己画的对话框里做（`explorer/remark_editor.rs`），不再调用外部程序；单条清除和 CSV 批量导入也都在 Arke 里，写之前先备份。**
 
-- 右键「备注」→ 弹 Arke 自己的对话框（`Dialog` + `TextInput`，深浅色主题跟着主界面）：上面一行是路径小字，中间是多行输入框，底部「保存 / 取消」
-- 打开时输入框里是当前备注（取自内存里的备注表，不读盘）；Enter 保存、Esc 关闭、点遮罩也关闭
-- 保存写入走 `remark_ayu.rs` 的 `save_comment`：文件夹写 `desktop.ini` 的 `InfoTip`；文件写 `SummaryInformation` PID 6，属性系统不支持时退回 `file-notes.json`；**清空输入框保存等于删除备注**
-- 保存成功后丢掉内存里的备注表（`forget_remarks`），下一帧后台重读当前目录，备注列、排序、分组、过滤一起更新
+- 右键「备注」→ 弹 Arke 自己的对话框（`Dialog` + `TextInput`，深浅色主题跟着主界面）：上面一行单条显示路径、多选显示「已选择 N 个项目」，中间是多行输入框，底部「清除备注 / 取消 / 保存」（没有备注时不显示清除按钮）
+- 打开时输入框里是当前备注（取自内存里的备注表，不读盘）；多选只在当前目录内存表里查，全部选中项备注相同才预填，不逐项读盘；Enter 保存、Esc 关闭、点遮罩也关闭
+- 单条保存写入走 `remark_ayu.rs` 的 `save_comment`：文件夹写 `desktop.ini` 的 `InfoTip`；文件写 `SummaryInformation` PID 6，属性系统不支持时退回 `file-notes.json`；多选保存由后台线程逐项写入同一段备注，写完发 F5 原地刷新并提示成功/失败条数
+- 输入框清空后点保存、或点「清除备注」，都先进入确认框（单选确认单个、多选确认全部）；确认后走后台备份清除流程，未确认不改文件
+- 单条保存成功后丢掉内存里的备注表（`forget_remarks`），下一帧后台重读当前目录；多选等后台写完后的 F5 统一刷新，备注列、排序、分组、过滤一起更新
 - 原来调外部 `FolderNote.exe` 的路径（含 `FOLDERNOTE_EXE` 查找）已删除
 - 右键「清除备注…」→ 弹出确认框 → 确认后在后台线程执行：
   1. 先把每个待清项目的原值写进备份 JSON
@@ -76,7 +77,7 @@ CSV 固定为 UTF-8 BOM、CRLF 行尾，表头固定 `路径,备注`（不随语
 |---|---|---|
 | `crates/app/src/explorer/remark_ayu.rs` | 约 2500 | 全部实现：读取、后台整目录备注表与新文件补读、每路径缓存、展示取值、调起 FolderNote、排序比较、分组标签、只看有/无备注的纯内存过滤、确认后清除备注（备份、清 `desktop.ini` InfoTip / PID 6 / 备用流 / 两份 JSON、回读验证）、导出备注总表 CSV（合并两份记录与当前目录内存表、UTF-8 BOM、转义、原子写文件）、导入备注表（文件选择、RFC 4180 解析、对账计数、覆盖/补写、自动备份、写回 desktop.ini / PID 6 / 备用流 / 两份 JSON、回读验证） |
 | `crates/app/src/explorer/remark_ayu_off.rs` | 约 190 | 接口占位：`remark_ayu.rs` 被删掉时由 `build.rs` 自动切换过来，所有备注为空、过滤按钮不显示（`filter_available()` 返回 false）、清除/导出/导入提示功能未启用 |
-| `crates/app/src/explorer/remark_editor.rs` | 约 200 | 备注编辑框：`RemarkEditor` 状态（同时只有一个）、`open_remark_dialog`、`save_remark`、`close_remark_dialog`、`render_remark_editor`；用共享 `Dialog` + `TextInput` 画，Enter 保存 / Esc 关闭 / 点遮罩关闭；没有 `remark_ayu.rs` 时整块退化成占位（`#[cfg(not(has_remark_ayu))]`） |
+| `crates/app/src/explorer/remark_editor.rs` | 约 440 | 备注编辑框：`RemarkEditor` 状态（同时只有一个）、`open_remark_dialog`、多选预填 `initial_remark_for_targets`、`save_remark`、清除确认、`close_remark_dialog`、`render_remark_editor`；用共享 `Dialog` + `TextInput` 画，支持单选和多选批量编辑，Enter 保存 / Esc 关闭 / 点遮罩关闭；没有 `remark_ayu.rs` 时整块退化成占位（`#[cfg(not(has_remark_ayu))]`） |
 
 ### 平台层（Windows 专属能力）
 
@@ -122,7 +123,7 @@ CSV 固定为 UTF-8 BOM、CRLF 行尾，表头固定 `路径,备注`（不随语
 | `crates/ui/src/theme.rs` | `col_comment` 宽度 180.0 |
 | `crates/app/locales/browse.yml` | `col.comment`、`group.no_comment`、`group.has_comment`、`filter.has_remark`、`filter.no_remark`（15 种语言） |
 | `crates/app/locales/menus.yml` | `menu.remark`、`menu.clear_remark`、`menu.export_remarks`、`menu.import_remarks`（15 种语言） |
-| `crates/app/locales/operations.yml` | `confirm.clear_remark_title/one/many/ok`、`remark.cleared/none_cleared/clear_partial/clear_failed`、`remark.export_stem/export_stem_dated/exported/export_failed/export_no_folder`、`remark.import_pick_title/import_filter/import_title/import_body/import_fill/import_overwrite/imported/import_partial/import_failed`（15 种语言） |
+| `crates/app/locales/operations.yml` | `confirm.clear_remark_title/one/many/ok`、`remark.cleared/none_cleared/clear_partial/clear_failed/selected_many/saved_many/save_partial`、`remark.export_stem/export_stem_dated/exported/export_failed/export_no_folder`、`remark.import_pick_title/import_filter/import_title/import_body/import_fill/import_overwrite/imported/import_partial/import_failed`（15 种语言） |
 | `crates/app/src/tests/source_checks.rs` | `SHARED_STATE` 登记 `explorer/remark_ayu.rs CACHE`、`STORE`、`prefs.rs SHOW_COMMENT`；`WINDOWS_ONLY` 加 `app/explorer/remark_ayu.rs` |
 
 ---
@@ -162,7 +163,6 @@ CSV 固定为 UTF-8 BOM、CRLF 行尾，表头固定 `路径,备注`（不随语
 
 ## 八、已知欠账
 
-- **写新备注仍靠外部 `FolderNote.exe`**：内置编辑框延后，接口先留着
 - **备份还没做一键恢复界面**：清除/导入都先备份到 `%APPDATA%\Arke\remark-backups`，恢复要按备份 JSON 手工写回（CSV 可走导入）
 - **清除可能被只读文件或权限挡住**：会保留备份并提示成功/失败条数，不自动改文件权限
 - **备注跟着路径走**：文件改名或移动后，兜底 JSON 按旧路径记的对不上（NTFS 备用数据流会跟着文件走，不受影响）
