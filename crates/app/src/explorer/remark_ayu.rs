@@ -18,7 +18,7 @@
 //! frame; F5 or a FolderNote save makes the cell read the fresh value.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -38,14 +38,27 @@ const CACHE_TTL: Duration = Duration::from_millis(400);
 /// download, a build) is read once, when it stops changing.
 const SETTLE: Duration = Duration::from_millis(120);
 
+/// Remark text by the entry's name as the disk spells it.
+type Notes = HashMap<Arc<str>, Arc<str>>;
+
+/// Entry names as the disk spells them.
+type Names = HashSet<Arc<str>>;
+
+/// Folders larger than this don't top the sheet up when files arrive: scanning that many names
+/// before every frame costs more than waiting for a refresh.
+const NEWCOMERS_MAX: usize = 50_000;
+
 /// Every remark in one folder, read on a background thread.
 struct Sheet {
     /// The listing generation it was read for: one folder as it was opened. A re-sort, a size
     /// arriving or a file appearing bumps the listing's version but not its generation, so the
     /// remark sheet stays valid through all of them.
     generation: Gen,
+    /// Every name the sheet covers, remarked or not: a name missing here arrived after the read
+    /// and has its remark read on its own ([`Explorer::ask_for_newcomers`]).
+    names: Arc<Names>,
     /// Remark text by the entry's name as the disk spells it; empty remarks are left out.
-    notes: Arc<HashMap<Arc<str>, Arc<str>>>,
+    notes: Arc<Notes>,
 }
 
 /// The remarks of the folder on screen, and the read filling them in
@@ -56,6 +69,11 @@ pub(crate) struct Remarks {
     sheet: Option<Sheet>,
     /// The folder a read is out for, so a second one isn't asked for.
     asking: Option<Gen>,
+    /// The entry count the sheet's names were last compared with, so a folder only grows a few
+    /// times a second and the names are not gone through before every frame.
+    scanned: usize,
+    /// The read of the names that arrived after the sheet, running now.
+    reading: bool,
     /// Counts the sheets read: the sort records which one it used.
     rev: u64,
     /// The read running now.
@@ -73,7 +91,7 @@ impl Remarks {
     }
 
     /// Every remark of the folder on screen, if the sheet is the one it read.
-    fn notes(&self, generation: Gen) -> Option<Arc<HashMap<Arc<str>, Arc<str>>>> {
+    fn notes(&self, generation: Gen) -> Option<Arc<Notes>> {
         self.sheet
             .as_ref()
             .filter(|sheet| sheet.generation == generation)
@@ -103,15 +121,18 @@ impl Explorer {
     }
 
     /// Reads the folder's remarks on a background thread when the sheet on screen is for another
-    /// folder. Drawing a row only looks a remark up in that sheet: the disk is never touched while
-    /// the list is drawn or measured. The sheet belongs to the folder's listing generation, so the
-    /// re-sorts and deltas after it arrives keep it.
+    /// folder, and reads the files that arrived after it (`ask_for_newcomers`). Drawing a row only
+    /// looks a remark up in that sheet: the disk is never touched while the list is drawn or
+    /// measured. The sheet belongs to the folder's listing generation, so the re-sorts and deltas
+    /// after it arrives keep it.
     pub(super) fn ensure_remarks(&mut self, cx: &mut Context<Self>) {
         let Some(model) = &self.model else { return };
         let generation = model.generation;
         if !self.wants_remarks() {
             // Nothing on screen asks for remarks: a sheet read for another folder goes.
             self.remarks.asking = None;
+            self.remarks.reading = false;
+            self.remarks.scanned = 0;
             if self
                 .remarks
                 .sheet
@@ -122,18 +143,25 @@ impl Explorer {
             }
             return;
         }
-        if self
+        let covered = self
             .remarks
             .sheet
             .as_ref()
-            .is_some_and(|sheet| sheet.generation == generation)
-            || self.remarks.asking == Some(generation)
-        {
-            return;
+            .is_some_and(|sheet| sheet.generation == generation);
+        if covered {
+            self.ask_for_newcomers(cx);
+        } else if self.remarks.asking != Some(generation) {
+            self.ask_for_the_sheet(cx, generation);
         }
+    }
+
+    /// Reads every remark of the folder at `generation`, once the listing has held still.
+    fn ask_for_the_sheet(&mut self, cx: &mut Context<Self>, generation: Gen) {
+        let Some(model) = &self.model else { return };
         let dir = model.path.clone();
         let entries = Arc::clone(&model.entries);
         self.remarks.asking = Some(generation);
+        self.remarks.reading = false;
         self.remarks.task = Some(cx.spawn(async move |this, cx| {
             // A folder that keeps changing (a download, a build, a copy) is read once it settles:
             // reading it on every listing would read it back to back, row after row.
@@ -144,7 +172,7 @@ impl Explorer {
             if !settled {
                 return;
             }
-            let notes = cx
+            let (notes, names) = cx
                 .background_executor()
                 .spawn(async move { read_sheet(&dir, &entries) })
                 .await;
@@ -158,17 +186,104 @@ impl Explorer {
                     .as_ref()
                     .is_some_and(|model| model.generation == generation)
                 {
-                    let count = notes.len();
+                    log::info!(
+                        "remark: folder {generation} read, {} remarks of {} names",
+                        notes.len(),
+                        names.len()
+                    );
                     this.remarks.rev += 1;
+                    this.remarks.scanned = names.len();
                     this.remarks.sheet = Some(Sheet {
                         generation,
+                        names: Arc::new(names),
                         notes: Arc::new(notes),
                     });
-                    log::info!("remark: sheet for generation {generation} read, {count} remarks");
                     // Sorted or grouped by the remark: the order follows the sheet.
                     cx.notify();
                     this.ensure_sorted(cx);
                 }
+            });
+        }));
+    }
+
+    /// Reads the remark of each entry that arrived after the sheet was read. A file moved into the
+    /// folder shows its remark without a refresh, and a folder that keeps filling (a download, an
+    /// extract) costs one read per new file, not one per listing.
+    fn ask_for_newcomers(&mut self, cx: &mut Context<Self>) {
+        let Some(model) = &self.model else { return };
+        let generation = model.generation;
+        let count = model.entries.len();
+        if self.remarks.reading || self.remarks.scanned == count {
+            return;
+        }
+        let Some(known) = self
+            .remarks
+            .sheet
+            .as_ref()
+            .filter(|sheet| sheet.generation == generation)
+            .map(|sheet| Arc::clone(&sheet.names))
+        else {
+            return;
+        };
+        if known.len() == count {
+            return;
+        }
+        // The names are gone through once per change of count, not before every frame.
+        self.remarks.scanned = count;
+        if count > NEWCOMERS_MAX {
+            return;
+        }
+        let dir = model.path.clone();
+        let mut missing: Vec<(Arc<str>, bool)> = Vec::new();
+        for entry in model.entries.iter() {
+            if !known.contains(&entry.name) {
+                missing.push((Arc::clone(&entry.name), entry.is_dir_like()));
+            }
+        }
+        if missing.is_empty() {
+            return;
+        }
+        self.remarks.reading = true;
+        let newcomers = missing.len();
+        let names: Vec<Arc<str>> = missing.iter().map(|(name, _)| Arc::clone(name)).collect();
+        let missing = Arc::new(missing);
+        self.remarks.task = Some(cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut notes = HashMap::new();
+                    for (name, is_dir) in missing.iter() {
+                        let path = dir.join(&**name);
+                        if let Some(text) = read_comment(&path, *is_dir) && !text.is_empty() {
+                            notes.insert(Arc::clone(name), Arc::from(text));
+                        }
+                    }
+                    notes
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.remarks.reading = false;
+                // The user moved on: these remarks belong to a folder no longer on screen.
+                let Some(sheet) = this
+                    .remarks
+                    .sheet
+                    .as_mut()
+                    .filter(|sheet| sheet.generation == generation)
+                else {
+                    return;
+                };
+                let read = found.len();
+                Arc::make_mut(&mut sheet.notes).extend(found);
+                let known = Arc::make_mut(&mut sheet.names);
+                for name in names {
+                    known.insert(name);
+                }
+                log::info!(
+                    "remark: folder {generation} topped up, {read} of {newcomers} newcomers have one"
+                );
+                this.remarks.rev += 1;
+                cx.notify();
+                this.ensure_sorted(cx);
             });
         }));
     }
@@ -185,7 +300,7 @@ impl Explorer {
     }
 
     /// Every remark of the folder on screen, for sorting and grouping by the Comment column.
-    pub(super) fn comment_map(&self) -> Option<Arc<HashMap<Arc<str>, Arc<str>>>> {
+    pub(super) fn comment_map(&self) -> Option<Arc<Notes>> {
         let model = self.model.as_ref()?;
         self.remarks.notes(model.generation)
     }
@@ -342,11 +457,13 @@ fn cached_comment(path: &Path, is_dir: bool) -> String {
     text
 }
 
-/// Reads every remark of one folder. Runs on a background thread, so the sheet is ready before a
-/// row needs it.
-fn read_sheet(dir: &Path, entries: &[Entry]) -> HashMap<Arc<str>, Arc<str>> {
+/// Reads every remark of one folder, and the names it covered. Runs on a background thread, so the
+/// sheet is ready before a row needs it.
+fn read_sheet(dir: &Path, entries: &[Entry]) -> (Notes, Names) {
     let mut notes = HashMap::new();
+    let mut names = HashSet::with_capacity(entries.len());
     for entry in entries {
+        names.insert(Arc::clone(&entry.name));
         let path = dir.join(&*entry.name);
         // Straight from the disk: the short-lived cache below would hand back the remark as it was
         // before a FolderNote save.
@@ -356,7 +473,7 @@ fn read_sheet(dir: &Path, entries: &[Entry]) -> HashMap<Arc<str>, Arc<str>> {
             notes.insert(Arc::clone(&entry.name), Arc::from(text));
         }
     }
-    notes
+    (notes, names)
 }
 
 fn read_comment(path: &Path, is_dir: bool) -> Option<String> {
