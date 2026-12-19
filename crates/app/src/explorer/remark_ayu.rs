@@ -1407,7 +1407,43 @@ fn write_backup(
     if written.len() == 0 {
         return Err(format!("{} is empty", backup.display()));
     }
+    prune_old_backups(&dir, &backup);
     Ok(backup)
+}
+
+/// 备份写完并确认成功后才清理：只保留最近 50 份清除/导入备份，超过的按时间从旧到新删。
+/// 和备份在同一个后台线程里跑；删除失败只记日志，不影响本次备份。
+fn prune_old_backups(dir: &Path, keep_path: &Path) {
+    const KEEP: usize = 50;
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(PathBuf, std::time::SystemTime, String)> = entries
+        .filter_map(|entry| entry.ok())
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !(name.starts_with("remark-clear-") || name.starts_with("remark-import-"))
+                || !name.ends_with(".json")
+                || !entry.file_type().ok()?.is_file()
+            {
+                return None;
+            }
+            let modified = entry
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            Some((entry.path(), modified, name))
+        })
+        .collect();
+    files.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.cmp(&a.2)));
+    let mut kept = 0usize;
+    for (path, _, _) in files {
+        if kept < KEEP || path == keep_path {
+            kept += 1;
+        } else if let Err(error) = fs::remove_file(&path) {
+            log::warn!("remark backup prune: {}: {error}", path.display());
+        }
+    }
 }
 
 fn unique_backup_path(dir: &Path, prefix: &str, stamp: &str) -> Result<PathBuf, String> {
@@ -2429,6 +2465,36 @@ mod tests {
         write_folder_comment(dir.path(), "second note").unwrap();
         let (text, _) = locate_comment(dir.path(), true).unwrap();
         assert_eq!(text, "second note");
+    }
+
+    #[test]
+    fn old_remark_backups_are_pruned_to_50() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..55 {
+            let name = format!("remark-clear-20260101-000000-{i:03}.json");
+            std::fs::write(dir.path().join(name), b"{}").unwrap();
+        }
+        std::fs::write(dir.path().join("unrelated.json"), b"{}").unwrap();
+        let newest = dir.path().join("remark-clear-20991231-235959-999.json");
+        std::fs::write(&newest, b"{}").unwrap();
+        prune_old_backups(dir.path(), &newest);
+        let left: HashSet<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            left.iter()
+                .filter(|name| name.starts_with("remark-clear-"))
+                .count(),
+            50,
+            "{left:?}"
+        );
+        assert!(left.contains("unrelated.json"), "{left:?}");
+        assert!(
+            left.contains("remark-clear-20991231-235959-999.json"),
+            "{left:?}"
+        );
     }
 
     #[test]

@@ -23,7 +23,7 @@
   5. 两份兜底 JSON（`file-notes.json`、`note-history.json`）同步删掉对应路径
   6. 有项目被清掉时，给当前进程的 Arke 窗口发 F5 原地刷新
 
-清除前的备份放在 `%APPDATA%\Arke\remark-backups\remark-clear-年月日-时分秒-毫秒.json`，每条记录含：路径、类型（file/folder）、原备注、来源（`desktop.ini` / `SummaryInformation` / `FolderNoteComment` / `file-notes.json` / `note-history.json`）、UTC 时间。备份写入失败时一条备注都不清；某条清理失败会在提示里报已清多少、失败多少，并给出备份路径。
+清除前的备份放在 `%APPDATA%\Arke\remark-backups\remark-clear-年月日-时分秒-毫秒.json`，每条记录含：路径、类型（file/folder）、原备注、来源（`desktop.ini` / `SummaryInformation` / `FolderNoteComment` / `file-notes.json` / `note-history.json`）、UTC 时间。备份写入失败时一条备注都不清；某条清理失败会在提示里报已清多少、失败多少，并给出备份路径。备份目录只保留最近 50 份（清除和导入合计）：每次备份落盘成功后，在同一个后台操作线程里顺手删掉更旧的 `remark-clear-*.json` / `remark-import-*.json`，删除失败只记日志，不影响本次备份；不轮询、不常驻、不占内存。
 
 批量导入也走同样原则：空白处右键「导入备注表…」→ 系统文件选择框选 CSV → 后台解析并与磁盘对账 → 弹窗显示新增/修改/不变/缺失条数 → 点「仅补写空缺」或「覆盖导入」→ 后台先写备份 `remark-backups\remark-import-时间.json`（动手前重新读一遍当前原值）→ 备份成功后写回 → 回读验证 → F5 刷新。导入前提示条数不通过就不写。
 
