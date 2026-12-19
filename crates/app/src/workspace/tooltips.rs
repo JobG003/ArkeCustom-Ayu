@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, Context, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, Context, Div, SharedString, Window, div, prelude::*, px};
 
 use crate::theme::{self, UiFont as _};
 
@@ -96,6 +96,40 @@ pub(crate) fn tooltip(
     move |_, cx| cx.new(|_| Tooltip(text.clone())).into()
 }
 
+/// What a row's tooltip tells: the whole name where the view cuts it off, and the whole remark the
+/// item carries.
+#[derive(Clone, Default)]
+pub(crate) struct RowTip {
+    /// The whole name, for a row whose name the view cuts off.
+    pub(crate) name: Option<SharedString>,
+    /// The whole remark, though the Comment column shows only its beginning.
+    pub(crate) remark: Option<SharedString>,
+}
+
+impl RowTip {
+    /// Neither part: the row has no tooltip.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.name.is_none() && self.remark.is_none()
+    }
+}
+
+/// `.tooltip(...)` for a row: what [`RowTip`] tells, the remark below the name.
+pub(crate) fn row_tooltip(
+    tip: RowTip,
+) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+    move |_, cx| cx.new(|_| RowTooltip(tip.clone())).into()
+}
+
+struct RowTooltip(RowTip);
+
+impl Render for RowTooltip {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().when(!tooltips_hidden(window), |d| {
+            d.pt(theme::POINTER_CLEARANCE).child(row_card(&self.0))
+        })
+    }
+}
+
 impl Render for Tooltip {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         // gpui puts a tooltip 1 px below the mouse, where the pointer's own arrow covers its
@@ -111,18 +145,49 @@ impl Render for Tooltip {
 fn tooltip_card(text: &SharedString) -> AnyElement {
     // Tooltips lay out at minimum size (max_w has no effect), so long text gets an explicit width to wrap.
     let long = text.chars().count() > 48;
-    let card = div()
+    let card = card_chrome()
+        .when(long, |d| d.w(theme::tooltip_max_w()))
+        .child(text.clone());
+    faded_in(card)
+}
+
+/// A row's tooltip: the whole name, and the whole remark below it. Long remarks wrap at the
+/// tooltip's width, so nothing of them is left out.
+fn row_card(tip: &RowTip) -> AnyElement {
+    match (&tip.remark, &tip.name) {
+        (None, Some(name)) => tooltip_card(name),
+        (remark, name) => {
+            let card = card_chrome()
+                .w(theme::tooltip_max_w())
+                .flex()
+                .flex_col()
+                .gap(theme::s_4())
+                // The name is the row's, the remark the reason to rest on it: the name is quieter.
+                .when_some(name.clone(), |d, name| {
+                    d.child(div().text_color(theme::text_muted()).child(name))
+                })
+                .when_some(remark.clone(), |d, remark| d.child(div().child(remark)));
+            faded_in(card)
+        }
+    }
+}
+
+/// The bubble's frame: the padding, rounding, color, shadow and font every tooltip has.
+fn card_chrome() -> Div {
+    div()
         .debug_selector(|| "tooltip-card".to_owned())
         .px(theme::s_8())
         .py(theme::s_4())
-        .when(long, |d| d.w(theme::tooltip_max_w()))
         .rounded(theme::r_8())
         .bg(theme::overlay())
         .shadow(theme::elev_tooltip())
         .ui_font()
         .text_size(theme::fs_12())
         .text_color(theme::text())
-        .child(text.clone());
+}
+
+/// `card`, fading in where it is while motion is on.
+fn faded_in(card: Div) -> AnyElement {
     if !crate::motion::enabled() {
         return card.into_any_element();
     }

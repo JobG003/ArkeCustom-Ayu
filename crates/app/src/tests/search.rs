@@ -136,6 +136,12 @@ pub(super) fn panel_name(item: crate::explorer::scope::PanelItem) -> String {
     match item {
         PanelItem::Scope(scope) => scope.label().into_owned(),
         PanelItem::Filter(facet) => filter_name(facet),
+        PanelItem::Remark(choice) => match choice {
+            crate::explorer::remark_ayu::RemarkFilter::Has => t!("filter.has_remark"),
+            crate::explorer::remark_ayu::RemarkFilter::None => t!("filter.no_remark"),
+            crate::explorer::remark_ayu::RemarkFilter::All => panic!("all is not a panel row"),
+        }
+        .into_owned(),
         PanelItem::ClearFilters => t!("filter.clear_all").into_owned(),
         PanelItem::Contents => t!("filter.contents_tip").into_owned(),
         PanelItem::IndexService | PanelItem::IndexRebuild => {

@@ -73,7 +73,12 @@ pub(crate) mod photos;
 mod preview;
 mod reads;
 mod refresh_flash;
+#[cfg(has_remark_ayu)]
 pub(crate) mod remark_ayu;
+#[cfg(not(has_remark_ayu))]
+pub(crate) mod remark_ayu_off;
+#[cfg(not(has_remark_ayu))]
+pub(crate) use remark_ayu_off as remark_ayu;
 pub(crate) mod restore_undo;
 #[cfg(test)]
 pub(crate) use refresh_flash::TINT as REFRESH_TINT;

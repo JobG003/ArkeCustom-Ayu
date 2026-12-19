@@ -1079,6 +1079,38 @@ filter.date_year:
   it: Quest’anno
   pl: Ten rok
   uk: Цього року
+filter.has_remark:
+  en: Has remark
+  zh-TW: 有備註
+  zh-CN: 有备注
+  de: Mit Bemerkung
+  es: Con nota
+  pt-BR: Com nota
+  ja: メモあり
+  ru: "С заметкой"
+  fr: "Avec remarque"
+  ko: "메모 있음"
+  th: "มีบันทึก"
+  vi: Có ghi chú
+  it: Con nota
+  pl: Z notatką
+  uk: З нотаткою
+filter.no_remark:
+  en: No remark
+  zh-TW: 無備註
+  zh-CN: 无备注
+  de: Ohne Bemerkung
+  es: Sin nota
+  pt-BR: Sem nota
+  ja: メモなし
+  ru: "Без заметки"
+  fr: "Sans remarque"
+  ko: "메모 없음"
+  th: "ไม่มีบันทึก"
+  vi: Không ghi chú
+  it: Senza nota
+  pl: Bez notatki
+  uk: Без нотатки
 filter.section:
   en: Filters
   zh-TW: 篩選條件

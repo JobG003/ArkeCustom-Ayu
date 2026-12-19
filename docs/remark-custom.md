@@ -8,13 +8,22 @@
 
 ## 一、设计边界（先看这条）
 
-**Arke 只负责读和显示，写备注靠外部程序 `FolderNote.exe`。**
+**写新备注仍靠外部程序 `FolderNote.exe`；单条清除和 CSV 批量导入已经在 Arke 里做，写之前先备份。**
 
 - 右键「备注」→ 后台线程启动 `FolderNote.exe`，把选中的路径传给它
 - 用户在那个程序里写完保存
 - 它关闭后，Arke 给所有标题含 "Arke" 的窗口发一次 F5，备注列重新读盘
+- 右键「清除备注…」→ 弹出确认框 → 确认后在后台线程执行：
+  1. 先把每个待清项目的原值写进备份 JSON
+  2. 备份完整落盘成功后才开始清
+  3. 文件只通过 Windows 属性系统清 `SummaryInformation` 的 PID 6（备注），其他属性保留；同时移除自己的 `FolderNoteComment` 流
+  4. 文件夹只移除 `desktop.ini` 里的 `InfoTip` 行，其他键、其他段保留；如果删完没有内容就删掉 `desktop.ini`
+  5. 两份兜底 JSON（`file-notes.json`、`note-history.json`）同步删掉对应路径
+  6. 有项目被清掉时，给当前进程的 Arke 窗口发 F5 原地刷新
 
-所以 Arke 里**没有写备注的代码**，也没有清除备注的代码。清除是在 FolderNote 里把文字删掉保存。
+清除前的备份放在 `%APPDATA%\Arke\remark-backups\remark-clear-年月日-时分秒-毫秒.json`，每条记录含：路径、类型（file/folder）、原备注、来源（`desktop.ini` / `SummaryInformation` / `FolderNoteComment` / `file-notes.json` / `note-history.json`）、UTC 时间。备份写入失败时一条备注都不清；某条清理失败会在提示里报已清多少、失败多少，并给出备份路径。
+
+批量导入也走同样原则：空白处右键「导入备注表…」→ 系统文件选择框选 CSV → 后台解析并与磁盘对账 → 弹窗显示新增/修改/不变/缺失条数 → 点「仅补写空缺」或「覆盖导入」→ 后台先写备份 `remark-backups\remark-import-时间.json`（动手前重新读一遍当前原值）→ 备份成功后写回 → 回读验证 → F5 刷新。导入前提示条数不通过就不写。
 
 `FolderNote.exe` 的查找顺序：环境变量 `FOLDERNOTE_EXE` → 程序同目录的 `FolderNote.exe` → `FolderNote\FolderNote.exe` → `folder-note\FolderNote.exe`。
 
@@ -39,7 +48,21 @@
 
 **每路径 400 毫秒缓存**只剩给属性窗口用：它打开时问一次，不必为此读整个目录。
 
-**排序、分组、导出都读同一张表**，不再各自读盘。
+**排序、分组只读同一张表**，不再各自读盘。
+
+**导出备注总表（CSV）**：文件列表空白处右键「导出备注总表」。命令在后台线程运行，只读不改任何备注：读取 `file-notes.json` 和 `note-history.json` 两份全量记录（history 覆盖 file-notes），再用当前目录内存里的备注表覆盖同路径（这样不走 FolderNote 的原生备注也能进表），按路径小写去重、排序。文件自动写到侧栏「下载」目录（没有就退到用户目录），文件名 `备注总表 YYYY-MM-DD.csv`（重名自动加 ` (2)`）；写法是先写 `.csv.ayu.tmp` 再原子替换，成功后提示条数和完整路径。
+
+CSV 固定为 UTF-8 BOM、CRLF 行尾，表头固定 `路径,备注`（不随语言变化，导入也按这个格式认）。路径和备注含逗号、双引号、换行或首尾空白时按 RFC 4180 用双引号包住，内部双引号写成两个。导出范围不扫全盘：外部程序直接写、但既不在 FolderNote 记录里、也不在当前目录的备注不会出现在表里。
+
+**导入备注表（第 6 项）**：只收 UTF-8 CSV，表头按名字找 `路径`、`备注` 两列，后面允许继续加列（多余的列忽略）。空行、空路径、空备注的行跳过；同一路径重复时后面的覆盖前面的。对账时按完整路径查磁盘：不存在算「缺失」，没有原备注算「新增」，原备注相同算「不变」，不同算「修改」。导入时：
+- **覆盖导入**：写入新增和修改的条目（不变的跳过）。
+- **仅补写空缺**：只写原来没有备注的条目，已有备注的不动。
+- 缺失路径不写，只在结果里报数量。
+- 写入前先把所有目标路径上现有的非空备注重新读一遍并备份到 `remark-import-时间.json`；备份失败整批不写。
+- 文件夹写 `desktop.ini` 的 `InfoTip`（保留其他键/段，UTF-16LE BOM、隐藏+系统）；文件先通过 Windows 属性系统写 `SummaryInformation` PID 6（保留其他属性）并清掉旧 `FolderNoteComment` 流；属性系统不支持时退回 `file-notes.json`。
+- `note-history.json` 记录所有写入成功的路径；`file-notes.json` 对原生写入成功的文件删键、对退回 JSON 的文件写入。
+- 每个写过的条目再回读一遍，读到的备注必须等于表里的文本才算成功；写入失败或回读不符计入失败条数。完成后给 Arke 窗口发 F5 原地刷新。
+- 导入里的空备注行不会用来清空备注；要清空请走右键「清除备注…」。
 
 ---
 
@@ -49,13 +72,14 @@
 
 | 文件 | 行数 | 内容 |
 |---|---|---|
-| `crates/app/src/explorer/remark_ayu.rs` | 约 520 | 全部实现：读取、缓存、展示取值、调起 FolderNote、排序比较、分组标签 |
+| `crates/app/src/explorer/remark_ayu.rs` | 约 2500 | 全部实现：读取、后台整目录备注表与新文件补读、每路径缓存、展示取值、调起 FolderNote、排序比较、分组标签、只看有/无备注的纯内存过滤、确认后清除备注（备份、清 `desktop.ini` InfoTip / PID 6 / 备用流 / 两份 JSON、回读验证）、导出备注总表 CSV（合并两份记录与当前目录内存表、UTF-8 BOM、转义、原子写文件）、导入备注表（文件选择、RFC 4180 解析、对账计数、覆盖/补写、自动备份、写回 desktop.ini / PID 6 / 备用流 / 两份 JSON、回读验证） |
+| `crates/app/src/explorer/remark_ayu_off.rs` | 约 190 | 接口占位：`remark_ayu.rs` 被删掉时由 `build.rs` 自动切换过来，所有备注为空、过滤按钮不显示（`filter_available()` 返回 false）、清除/导出/导入提示功能未启用 |
 
 ### 平台层（Windows 专属能力）
 
 | 文件 | 内容 |
 |---|---|
-| `crates/platform/src/windows/streams.rs` | `read_ads(path, stream)`：用 `CreateFileW` 打开 `path:stream` 读原始字节（Rust 的 std 拒绝路径里的冒号，所以必须手写） |
+| `crates/platform/src/windows/streams.rs` | `read_ads` / `remove_ads`：读写删 `path:stream`；`set_summary_comment` / `clear_summary_comment`：经 `IPropertyStore` 写/清 PID 6 并提交，保留其他属性；`make_writable` / `set_hidden_system`：处理 `desktop.ini` 的只读、隐藏、系统属性 |
 | `crates/platform/src/windows.rs` | 一行 `mod streams;` |
 
 ---
@@ -66,12 +90,20 @@
 
 | 文件 | 改了什么 |
 |---|---|
-| `crates/app/src/explorer.rs` | `pub(crate) mod remark_ayu;`；`Resort` 结构体加 `comments: Option<(Gen, u64, u64)>` |
-| `crates/app/src/explorer/sort_filter.rs` | `SortExtras` 加 `comments` 字段；`SortRevs` 从 4 元组扩成 5 元组；`sort_entries` 开头转到备注排序；`sectioned_sort` 的 Comment 分支；`sorted` 里的 `needs_comments` 接线；`apply` 里写回版本号 |
+| `crates/app/build.rs` | 看 `src/explorer/remark_ayu.rs` 是否存在：存在就设置 `cfg(has_remark_ayu)`，不存在就不编译备注实现，接入点自动走 `remark_ayu_off.rs` 占位 |
+| `crates/app/src/explorer.rs` | 模块声明按开关二选一：有文件时 `mod remark_ayu;`，没有文件时 `mod remark_ayu_off; use remark_ayu_off as remark_ayu;`；`Resort` 结构体加 `comments: Option<(Gen, u64, u64)>` |
+| `crates/app/src/explorer/sort_filter.rs` | `SortExtras` 加 `comments` 字段；`SortRevs` 从 4 元组扩成 5 元组；`sort_entries` 开头转到备注排序；`sectioned_sort` 的 Comment 分支；`sorted` 里的 `needs_comments` 接线；`apply` 里写回版本号；`view()` 末尾经 `remark_filtered` 做纯内存过滤 |
+| `crates/app/src/explorer/filters.rs` | 筛选面板加「有备注 / 无备注」两个备注滤片（调 `remark_choice`）；`any_filter` 计入备注过滤；`clear_filters` 清掉备注过滤 |
+| `crates/app/src/explorer/scope.rs` | `PanelItem::Remark(RemarkFilter)`；`panel_rows` 登记两个备注滤片位置；回车/点击切换；`panel_at` 加 Remark 回退 |
+| `crates/app/src/explorer/view/list.rs` | 备注过滤下结果为空时同样显示无匹配提示（条件加 `remark_filter_active()`） |
+| `crates/app/src/tests/search.rs` | `panel_name` 增加 `PanelItem::Remark` 的读屏名称 |
 | `crates/app/src/explorer/groups.rs` | `group_of` 和 `build` 各加一个 `comments` 参数（签名穿透，改不动）；Comment 分组标签调 `remark_ayu::group_label`；两处 `comment_map` 调用；6 处测试调用补 `None` |
-| `crates/app/src/explorer/menu.rs` | `MenuCommand::Remark` 枚举项；图标合并到 `C::Properties \| C::Remark => Icon::Info` |
-| `crates/app/src/explorer/menu/build.rs` | 一行：剪切/复制/重命名之后插入「备注」 |
-| `crates/app/src/explorer/menu/commands.rs` | 一行：`C::Remark => self.open_remark_dialog(&targets, cx),` |
+| `crates/app/src/explorer/menu.rs` | `MenuCommand::Remark`、`MenuCommand::ClearRemark`、`MenuCommand::ExportRemarks`、`MenuCommand::ImportRemarks` 枚举项；图标 `C::Remark \| C::ExportRemarks \| C::ImportRemarks => Icon::Remark`、`C::ClearRemark => Icon::Trash` |
+| `crates/app/src/explorer/menu/build.rs` | 剪切/复制/重命名之后插入「备注」（图标按钮行）；属性下方插入「清除备注…」文本行；背景菜单属性下方插入「导出备注总表」「导入备注表…」 |
+| `crates/app/src/explorer/menu/commands.rs` | 四行：`C::Remark`、`C::ClearRemark`、`C::ExportRemarks`、`C::ImportRemarks => self.choose_remark_import(window, cx)` |
+| `crates/app/src/explorer/confirm.rs` | `ConfirmAction::ClearRemarks { targets }`、`ConfirmAction::ImportRemarks { preview }`；`Confirm.between` 与 `ask_with_between` 让导入框有第三个按钮「仅补写空缺」；`confirm_between` / `confirm_ok` 分别走补写/覆盖；`render_questions` 调 `poll_remark_import` |
+| `crates/app/src/explorer/view.rs` | `before_render` 调 `poll_remark_import(window, cx)`，后台解析完的预览在下一帧弹对话框 |
+| `crates/platform/src/windows/streams.rs` | 新增 `remove_ads`、`set_summary_comment`、`clear_summary_comment`、`make_writable`、`set_hidden_system` 和对应测试 |
 | `crates/app/src/explorer/details.rs` | 两处 `Col::Comment => ...` 渲染 |
 | `crates/app/src/explorer/view/list.rs` | 一处 `Col::Comment => ...` |
 | `crates/app/src/explorer/sortopts.rs` | 列名、宽度基准、是否可移动（约 4 处） |
@@ -82,8 +114,9 @@
 | `crates/core/src/sort.rs` | `SortColumn::Comment`：枚举项、key、显示名、比较返回 `Ordering::Equal`（真正的比较在 app 层做） |
 | `crates/platform/src/windows/viewsite.rs` | `SortColumn::Comment` 映射到 `PKEY_Size`（Windows 没有对应列，只能借一个） |
 | `crates/ui/src/theme.rs` | `col_comment` 宽度 180.0 |
-| `crates/app/locales/browse.yml` | `col.comment`、`group.no_comment`、`group.has_comment`（15 种语言） |
-| `crates/app/locales/menus.yml` | `menu.remark`（15 种语言） |
+| `crates/app/locales/browse.yml` | `col.comment`、`group.no_comment`、`group.has_comment`、`filter.has_remark`、`filter.no_remark`（15 种语言） |
+| `crates/app/locales/menus.yml` | `menu.remark`、`menu.clear_remark`、`menu.export_remarks`、`menu.import_remarks`（15 种语言） |
+| `crates/app/locales/operations.yml` | `confirm.clear_remark_title/one/many/ok`、`remark.cleared/none_cleared/clear_partial/clear_failed`、`remark.export_stem/export_stem_dated/exported/export_failed/export_no_folder`、`remark.import_pick_title/import_filter/import_title/import_body/import_fill/import_overwrite/imported/import_partial/import_failed`（15 种语言） |
 | `crates/app/src/tests/source_checks.rs` | `SHARED_STATE` 登记 `explorer/remark_ayu.rs CACHE`、`STORE`、`prefs.rs SHOW_COMMENT`；`WINDOWS_ONLY` 加 `app/explorer/remark_ayu.rs` |
 
 ---
@@ -113,17 +146,23 @@
 
 ## 七、想整个关掉这个功能
 
-按上面「登记点」表反向删：先删各处那几行调用，再删 `remark_ayu.rs` 和模块声明，最后删语言包键。
+把 `crates/app/src/explorer/remark_ayu.rs` 整个删掉即可（或者改名移走）：`build.rs` 发现文件不在，就不设置 `cfg(has_remark_ayu)`，`explorer.rs` 自动改用 `remark_ayu_off.rs` 的空接口，项目照常编译。
 
-不用动的：`crates/platform/src/windows/streams.rs`（`read_ads` 是通用能力，留着不碍事）。
+此时备注列仍登记在列里但显示为空，右键「备注」「清除备注…」「导出备注总表」「导入备注表…」会提示功能未启用，按备注分组只剩「无备注」，排序回到普通名字顺序；不读备注、不启动 FolderNote、不清用户数据、不导出也不导入文件。想连列、菜单、语言键也清掉，再按上面「登记点」表反向删即可。
+
+不用动的：`crates/platform/src/windows/streams.rs`（`read_ads` / `remove_ads` / `set_summary_comment` / `clear_summary_comment` 都是通用能力，留着不碍事）。
 
 ---
 
 ## 八、已知欠账
 
-- **没有写备注、没有清除备注**：全靠外部 `FolderNote.exe`
+- **写新备注仍靠外部 `FolderNote.exe`**：内置编辑框延后，接口先留着
+- **备份还没做一键恢复界面**：清除/导入都先备份到 `%APPDATA%\Arke\remark-backups`，恢复要按备份 JSON 手工写回（CSV 可走导入）
+- **清除可能被只读文件或权限挡住**：会保留备份并提示成功/失败条数，不自动改文件权限
 - **备注跟着路径走**：文件改名或移动后，兜底 JSON 按旧路径记的对不上（NTFS 备用数据流会跟着文件走，不受影响）
 - **没有对账**：启动时不检查备注表里记录的文件是否还在
-- **没有导出/导入**：备注散在三处，没有总表，也没法一键备份
+- **导入只收 UTF-8 CSV，且空备注行会被跳过**：空备注不会用来清空原备注；要清空走右键「清除备注…」。表头后面新增的列可以保留，当前忽略
+- **导入失败不会自动回滚已写条目**：备份里有导入前原值；写入或回读失败的条目计入失败数并提示备份路径
+- **导出范围不是全盘扫描**：覆盖 FolderNote 两份记录和当前目录内存表；外部程序直接写、又不在记录里也不在当前目录的备注不会自动进表
 - **菜单快照测试没跟上**：加了「备注」菜单项后，`context_menu`、`keyboard_reach`、`popup_menus` 等一批快照式测试需要更新期望值
 - **备注列首次显示有延迟**：进目录后要等列表静止 120 毫秒才开始读，读完才显示。这是拿「不卡」换「先空一下」，和文件列表先出行、图标后补是同一个取舍

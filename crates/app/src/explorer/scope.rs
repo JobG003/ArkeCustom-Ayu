@@ -98,6 +98,7 @@ pub(crate) enum PanelItem {
     /// "This PC": rebuild the index.
     IndexRebuild,
     Filter(Facet),
+    Remark(super::remark_ayu::RemarkFilter),
     ClearFilters,
     Contents,
 }
@@ -476,6 +477,11 @@ impl Explorer {
             }
         }
         let mut filters: Vec<PanelItem> = super::filters::FACETS.map(PanelItem::Filter).to_vec();
+        if super::remark_ayu::filter_available() && self.can_filter_by_remark() {
+            use super::remark_ayu::RemarkFilter;
+            filters.push(PanelItem::Remark(RemarkFilter::Has));
+            filters.push(PanelItem::Remark(RemarkFilter::None));
+        }
         if self.any_filter() {
             filters.push(PanelItem::ClearFilters);
         }
@@ -492,7 +498,7 @@ impl Explorer {
             return at;
         }
         match at {
-            PanelItem::ClearFilters => PanelItem::Filter(Facet::Date),
+            PanelItem::ClearFilters | PanelItem::Remark(_) => PanelItem::Filter(Facet::Date),
             _ => PanelItem::Scope(self.scope()),
         }
     }
@@ -581,6 +587,7 @@ impl Explorer {
         match self.panel_at(&rows) {
             PanelItem::Scope(scope) => self.set_scope(scope, cx),
             PanelItem::Filter(facet) => self.toggle_filter_menu(facet, true, window, cx),
+            PanelItem::Remark(choice) => self.toggle_remark_filter(choice, cx),
             PanelItem::ClearFilters => {
                 self.clear_filters(window, cx);
                 self.panel.cursor = PanelItem::Filter(Facet::Type);

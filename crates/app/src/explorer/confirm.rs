@@ -274,6 +274,27 @@ pub(crate) enum ConfirmAction {
     /// Delete items that don't fit the Recycle Bin permanently, and recycle the rest; the delete
     /// waits for the answer, with nothing moved (#1132).
     Bin(Box<bin_ask::Ask>),
+    /// Clear the remarks of the selected items: backed up first, then removed off the UI thread.
+    #[cfg_attr(
+        not(has_remark_ayu),
+        allow(
+            dead_code,
+            reason = "the Remark stand-in reports the feature missing instead of asking"
+        )
+    )]
+    ClearRemarks { targets: Vec<(PathBuf, bool)> },
+    /// Import a checked remarks table: the dialog's OK overwrites, its third button fills only
+    /// paths that have no remark.
+    #[cfg_attr(
+        not(has_remark_ayu),
+        allow(
+            dead_code,
+            reason = "the Remark stand-in reports the feature missing instead of asking"
+        )
+    )]
+    ImportRemarks {
+        preview: Box<super::remark_ayu::RemarkImportPreview>,
+    },
 }
 
 /// The dialog asking to run a rename or a new item as administrator (#586).
@@ -304,7 +325,9 @@ impl ConfirmAction {
             | Self::NoBin { .. }
             | Self::Elevate(_)
             | Self::Redirect { .. }
-            | Self::Bin(_) => t!("confirm.cancel"),
+            | Self::Bin(_)
+            | Self::ClearRemarks { .. }
+            | Self::ImportRemarks { .. } => t!("confirm.cancel"),
         }
         .into_owned()
         .into()
@@ -324,6 +347,8 @@ pub(crate) struct Confirm {
     title: SharedString,
     body: SharedString,
     ok: SharedString,
+    /// Optional label of a third answer between Cancel and OK.
+    between: Option<SharedString>,
     /// Use the danger color for the confirm button (delete)
     danger: bool,
     action: ConfirmAction,
@@ -378,11 +403,37 @@ impl Explorer {
             title: title.into(),
             body: body.into(),
             ok: ok.into(),
+            between: None,
             danger,
             action,
             keys,
         });
         cx.notify();
+    }
+
+    /// Like [`Self::ask`], with a third answer (Cancel, `between`, OK) between the two buttons.
+    #[cfg_attr(
+        not(has_remark_ayu),
+        allow(
+            dead_code,
+            reason = "the Remark stand-in reports the feature missing instead of asking"
+        )
+    )]
+    pub(super) fn ask_with_between(
+        &mut self,
+        title: String,
+        body: String,
+        between: String,
+        ok: String,
+        danger: bool,
+        action: ConfirmAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ask(title, body, ok, danger, action, window, cx);
+        if let Some(confirm) = self.confirm_dialog.open.as_mut() {
+            confirm.between = Some(between.into());
+        }
     }
 
     /// Always ask before a permanent delete (replaces the Windows prompt).
@@ -804,6 +855,37 @@ impl Explorer {
                 crate::remote_shell::allow_redirect(&self.services.remotes, &path, &server, cx);
                 self.open_file(path, cx);
             }
+            ConfirmAction::ClearRemarks { targets } => {
+                self.start_clearing_remarks(targets, cx);
+            }
+            ConfirmAction::ImportRemarks { preview } => {
+                self.start_importing_remarks(
+                    *preview,
+                    super::remark_ayu::RemarkImportMode::Overwrite,
+                    cx,
+                );
+            }
+        }
+        cx.notify();
+    }
+
+    /// The dialog's third answer: the Recycle Bin question's "only those that fit", or the import
+    /// dialog's "fill missing only".
+    fn confirm_between(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let importing =
+            self.confirm_dialog.open.as_ref().is_some_and(|confirm| {
+                matches!(&confirm.action, ConfirmAction::ImportRemarks { .. })
+            });
+        if !importing {
+            self.answer_bin(BinAnswer::Fitting, window, cx);
+            return;
+        }
+        let Some(confirm) = self.confirm_dialog.open.take() else {
+            return;
+        };
+        window.focus(&self.list_focus, cx);
+        if let ConfirmAction::ImportRemarks { preview } = confirm.action {
+            self.start_importing_remarks(*preview, super::remark_ayu::RemarkImportMode::Fill, cx);
         }
         cx.notify();
     }
@@ -818,7 +900,7 @@ impl Explorer {
         match button {
             ConfirmButton::Ok => self.confirm_ok(&ConfirmOk, window, cx),
             ConfirmButton::Cancel => self.confirm_cancel(&ConfirmCancel, window, cx),
-            ConfirmButton::Between => self.answer_bin(BinAnswer::Fitting, window, cx),
+            ConfirmButton::Between => self.confirm_between(window, cx),
         }
     }
 
@@ -854,7 +936,9 @@ impl Explorer {
                 ConfirmAction::Op(..)
                 | ConfirmAction::NoBin { .. }
                 | ConfirmAction::Elevate(_)
-                | ConfirmAction::Redirect { .. } => None,
+                | ConfirmAction::Redirect { .. }
+                | ConfirmAction::ClearRemarks { .. }
+                | ConfirmAction::ImportRemarks { .. } => None,
             };
             crate::motion::Leaving::start(
                 self,
@@ -906,6 +990,7 @@ impl Explorer {
         self.poll_admin_ask(window, cx);
         self.poll_properties_ask(window, cx);
         self.poll_conflict_ask(window, cx);
+        self.poll_remark_import(window, cx);
         let confirm = self.render_confirm(window, cx);
         let conflicts = self.render_conflicts(window, cx);
         confirm.into_iter().chain(conflicts).collect()
@@ -963,6 +1048,9 @@ impl Explorer {
             _ => None,
         };
         let some_fit = bin.is_some_and(|ask| ask.question.fitting() > 0);
+        let between_label = confirm.between.clone().or_else(|| {
+            some_fit.then(|| SharedString::from(t!("confirm.bin_fitting").into_owned()))
+        });
         let dialog = Dialog::new("confirm", confirm.title.clone())
             .alert(true)
             .when(admin.is_none() && !some_fit, |d| {
@@ -995,8 +1083,8 @@ impl Explorer {
                         this.confirm_cancel(&ConfirmCancel, window, cx);
                     }))
                 })
-                .buttons(
-                    DialogButtons::new(
+                .buttons({
+                    let buttons = DialogButtons::new(
                         Button::new("confirm-cancel", confirm.action.cancel_label())
                             .disabled(waiting)
                             .track_focus(&confirm.keys.cancel)
@@ -1015,21 +1103,23 @@ impl Explorer {
                                 this.confirm_ok(&ConfirmOk, window, cx);
                             })),
                     )
-                    .when(some_fit, |buttons| {
+                    .danger(confirm.danger)
+                    .default_cancel(confirm.keys.default == ConfirmButton::Cancel);
+                    if let Some(label) = between_label {
                         buttons.between(
-                            Button::new("confirm-between", t!("confirm.bin_fitting").into_owned())
+                            Button::new("confirm-between", label)
                                 .track_focus(&confirm.keys.between)
                                 .when(confirm.keys.pressed(ConfirmButton::Between), |b| {
                                     b.bg(theme::wash_strong())
                                 })
                                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                    this.answer_bin(BinAnswer::Fitting, window, cx);
+                                    this.confirm_between(window, cx);
                                 })),
                         )
-                    })
-                    .danger(confirm.danger)
-                    .default_cancel(confirm.keys.default == ConfirmButton::Cancel),
-                ),
+                    } else {
+                        buttons
+                    }
+                }),
             ),
         )
         .with_priority(2)

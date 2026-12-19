@@ -367,12 +367,12 @@ impl Explorer {
         if let Some(f) = self.shown_filter() {
             // Keep the previous result while the filter recomputes so the full list doesn't flash
             // back.
-            return Some(Arc::clone(&f.entries));
+            return Some(self.remark_filtered(Arc::clone(&f.entries)));
         }
         if let Some(tree) = self.tree_view() {
             return Some(tree);
         }
-        Some(Arc::clone(&model.entries))
+        Some(self.remark_filtered(Arc::clone(&model.entries)))
     }
 
     /// No name and no filters to search for (blank, or `content:""` still being typed).

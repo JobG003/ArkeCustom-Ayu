@@ -272,6 +272,7 @@ impl Explorer {
         self.poll_admin_ask(window, cx);
         self.poll_properties_ask(window, cx);
         self.poll_conflict_ask(window, cx);
+        self.poll_remark_import(window, cx);
         self.schedule_notice_dismiss(cx);
         self.sync_preview(cx);
         self.sync_video(window, cx);

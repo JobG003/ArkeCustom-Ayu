@@ -585,8 +585,8 @@ impl Explorer {
                 // Where an input method's composition shows (`list_ime.rs`).
                 let ime_anchor = (focused && cursor == Some(ix)).then(|| self.ime_anchor_probe());
                 self.row_shell(ix, is_selected, is_cursor, focused, cx)
-                    .when_some(decor.tip(), |d, tip| {
-                        d.tooltip(crate::workspace::tooltip(tip))
+                    .when_some(decor.row_tip(), |d, tip| {
+                        d.tooltip(crate::workspace::row_tooltip(tip))
                     })
                     .a11y_item(ix, is_selected, cursor == Some(ix), || {
                         self.item_a11y_label(entry)
@@ -1730,11 +1730,16 @@ impl Explorer {
                 Some(_) if view_len == Some(0) && self.content_searching() => {
                     message(t!("list.searching_contents").to_string().into())
                 }
-                Some(_) if view_len == Some(0) && self.is_filtering() => self.no_match_state(
-                    t!("list.no_filter_match").into_owned(),
-                    Some(t!("list.no_filter_hint").into_owned()),
-                    cx,
-                ),
+                Some(_)
+                    if view_len == Some(0)
+                        && (self.is_filtering() || self.remark_filter_active()) =>
+                {
+                    self.no_match_state(
+                        t!("list.no_filter_match").into_owned(),
+                        Some(t!("list.no_filter_hint").into_owned()),
+                        cx,
+                    )
+                }
                 // A server without (visible) shares takes no new folders.
                 Some(model)
                     if view_len == Some(0) && model.complete && lists_shares(Some(&model.path)) =>

@@ -389,8 +389,10 @@ const STAYS_LOCAL: &[&str] = &[
     "workspace/tabghost.rs ghost_chip",
     // As tall as the tab strip and narrower than any IconButton (24 by 32).
     "workspace/tabstrip.rs strip_scroll_button",
-    // The bubble every tooltip draws in: a tooltip, not a control.
+    // The bubble every tooltip draws in, and the pieces of a row's bubble: tooltips, not controls.
     "workspace/tooltips.rs tooltip_card",
+    "workspace/tooltips.rs row_card",
+    "workspace/tooltips.rs card_chrome",
 ];
 /// What drawing through a component looks like in a function's body.
 const COMPONENTS: &[&str] = &[
@@ -700,8 +702,24 @@ fn the_comment_column_reads_no_disk_while_drawing() {
         "folder_note_exe",
     ];
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/explorer/remark_ayu.rs");
-    let source = std::fs::read_to_string(path).unwrap();
-    for signature in ["fn comment_text", "fn comment_map"] {
+    // With the optional module deleted the drawing path has no remark calls left to check.
+    if let Ok(source) = std::fs::read_to_string(path) {
+        for signature in ["fn comment_text", "fn comment_map"] {
+            let body = body_of_a_function(&source, signature);
+            for call in NEVER {
+                assert!(
+                    !body.contains(call),
+                    "{signature} calls {call}: remarks are read off the drawing thread"
+                );
+            }
+        }
+    }
+    // A row's tooltip tells the remark the decoration found in the sheet, and the decoration is
+    // made for every item of every frame: it must look it up there too.
+    let decorating =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/explorer/view/decor.rs");
+    let source = std::fs::read_to_string(decorating).unwrap();
+    for signature in ["fn decoration", "fn row_tip"] {
         let body = body_of_a_function(&source, signature);
         for call in NEVER {
             assert!(
@@ -1024,13 +1042,13 @@ const SHARED_STATE: &[(&str, &str)] = &[
     ("explorer/path_bar.rs NEXT", "id counter; never drawn"),
     (
         "explorer/remark_ayu.rs CACHE",
-        "each path's remark for 400 ms; the Comment column reads it while drawing, and a cached \
-         value is always safe to show",
+        "each path's remark for 400 ms, only for the properties window; drawing reads the \
+         background remark sheet",
     ),
     (
         "explorer/remark_ayu.rs STORE",
-        "FolderNote's fallback notes, re-read only when their files' size or time change; the \
-         Comment column reads them while drawing",
+        "FolderNote's fallback notes, re-read only when their files' size or time change; read \
+         on the background remark threads",
     ),
     (
         "explorer/preview/load.rs MEDIA_DETAILS",
@@ -1620,6 +1638,8 @@ const SHARED_STATE: &[(&str, &str)] = &[
 #[test]
 fn shared_state_is_listed() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    // The Remark implementation is optional: when its file is deleted so are its statics.
+    let has_remark = dir.join("explorer/remark_ayu.rs").is_file();
     let mut problems = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for (name, path) in rust_sources(&dir) {
@@ -1642,6 +1662,9 @@ fn shared_state_is_listed() {
         }
     }
     for (entry, _) in SHARED_STATE {
+        if !has_remark && entry.starts_with("explorer/remark_ayu.rs ") {
+            continue;
+        }
         if !seen.contains(*entry) {
             problems.push(format!(
                 "{entry}: listed in SHARED_STATE, but there is no such static: take it off \
