@@ -25,39 +25,161 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use arke_core::{Entry, SortColumn, SortSpec};
-use gpui::{Context, SharedString};
+use gpui::{Context, SharedString, Task};
 use parking_lot::Mutex;
 use rust_i18n::t;
 
 use super::{AppEvent, Explorer, spawn_thread};
 
+/// How long one path's remark is kept for the properties window, which asks once when it opens.
 const CACHE_TTL: Duration = Duration::from_millis(400);
 
-impl Explorer {
-    /// The remark shown in one row of the Comment column.
-    pub(super) fn comment_text(&self, entry: &arke_core::Entry) -> SharedString {
-        let Some(dir) = self.current_path() else {
-            return "".into();
-        };
-        let path = dir.join(&*entry.name);
-        let is_dir = path.is_dir();
-        cached_comment(&path, is_dir).into()
+/// How long a listing must hold still before its remarks are read: a folder being filled (a
+/// download, a build) is read once, when it stops changing.
+const SETTLE: Duration = Duration::from_millis(120);
+
+/// Every remark in one folder, read on a background thread.
+struct Sheet {
+    /// The listing it was read for.
+    stamp: (u64, u64),
+    /// Remark text by the entry's name as the disk spells it; empty remarks are left out.
+    notes: Arc<HashMap<Arc<str>, Arc<str>>>,
+}
+
+/// The remarks of the folder on screen, and the read filling them in
+/// ([`Explorer::ensure_remarks`]).
+#[derive(Default)]
+pub(crate) struct Remarks {
+    /// The sheet read for the folder on screen.
+    sheet: Option<Sheet>,
+    /// The listing a read is out for, so a second one isn't asked for.
+    asking: Option<(u64, u64)>,
+    /// Counts the sheets read: the sort records which one it used.
+    rev: u64,
+    /// The read running now.
+    task: Option<Task<()>>,
+}
+
+impl Remarks {
+    /// One entry's remark, if the sheet is the one this listing read.
+    fn note(&self, name: &str, stamp: (u64, u64)) -> Option<Arc<str>> {
+        let sheet = self.sheet.as_ref().filter(|sheet| sheet.stamp == stamp)?;
+        sheet.notes.get(name).cloned()
     }
 
-    /// Every entry's non-empty remark, keyed by name, for sorting by the Comment column.
-    pub(super) fn comment_map(&self, entries: &[arke_core::Entry]) -> HashMap<Arc<str>, Arc<str>> {
-        let Some(dir) = self.current_path() else {
-            return HashMap::new();
-        };
-        let mut map = HashMap::new();
-        for entry in entries {
-            let path = dir.join(&*entry.name);
-            let text = cached_comment(&path, path.is_dir());
-            if !text.is_empty() {
-                map.insert(Arc::clone(&entry.name), Arc::from(text));
-            }
+    /// Every remark of the listing, if the sheet is the one it read.
+    fn notes(&self, stamp: (u64, u64)) -> Option<Arc<HashMap<Arc<str>, Arc<str>>>> {
+        self.sheet
+            .as_ref()
+            .filter(|sheet| sheet.stamp == stamp)
+            .map(|sheet| Arc::clone(&sheet.notes))
+    }
+
+    /// The version of the sheet the sort may use (`None` before the first read, or while the sheet
+    /// on screen is for another listing).
+    pub(super) fn rev(&self, stamp: (u64, u64)) -> Option<u64> {
+        self.sheet
+            .as_ref()
+            .filter(|sheet| sheet.stamp == stamp)
+            .map(|_| self.rev)
+    }
+}
+
+impl Explorer {
+    /// Whether anything on screen asks for remarks: the column is shown, or the list is sorted or
+    /// grouped by it.
+    fn wants_remarks(&self) -> bool {
+        if self.display.show_comment {
+            return true;
         }
-        map
+        let sort = self.list_sort();
+        sort.column == SortColumn::Comment
+            || sort.group.is_some_and(|g| g.column == SortColumn::Comment)
+    }
+
+    /// Reads the folder's remarks on a background thread when the sheet on screen is for another
+    /// listing. Drawing a row only looks a remark up in that sheet: the disk is never touched while
+    /// the list is drawn or measured.
+    pub(super) fn ensure_remarks(&mut self, cx: &mut Context<Self>) {
+        let Some(model) = &self.model else { return };
+        let stamp = (model.generation, model.version);
+        if !self.wants_remarks() {
+            // Nothing on screen asks for remarks: a sheet read for another listing goes.
+            self.remarks.asking = None;
+            if self
+                .remarks
+                .sheet
+                .as_ref()
+                .is_some_and(|sheet| sheet.stamp != stamp)
+            {
+                self.remarks.sheet = None;
+            }
+            return;
+        }
+        if self
+            .remarks
+            .sheet
+            .as_ref()
+            .is_some_and(|sheet| sheet.stamp == stamp)
+            || self.remarks.asking == Some(stamp)
+        {
+            return;
+        }
+        let dir = model.path.clone();
+        let entries = Arc::clone(&model.entries);
+        self.remarks.asking = Some(stamp);
+        self.remarks.task = Some(cx.spawn(async move |this, cx| {
+            // A folder that keeps changing (a download, a build, a copy) is read once it settles:
+            // reading it on every listing would read it back to back, row after row.
+            cx.background_executor().timer(SETTLE).await;
+            let settled = this
+                .update(cx, |this, _| this.remarks.asking == Some(stamp))
+                .unwrap_or(false);
+            if !settled {
+                return;
+            }
+            let notes = cx
+                .background_executor()
+                .spawn(async move { read_sheet(&dir, &entries) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.remarks.asking == Some(stamp) {
+                    this.remarks.asking = None;
+                }
+                // A listing read meanwhile keeps its own sheet.
+                if this
+                    .model
+                    .as_ref()
+                    .is_some_and(|model| (model.generation, model.version) == stamp)
+                {
+                    this.remarks.rev += 1;
+                    this.remarks.sheet = Some(Sheet {
+                        stamp,
+                        notes: Arc::new(notes),
+                    });
+                    // Sorted or grouped by the remark: the order follows the sheet.
+                    cx.notify();
+                    this.ensure_sorted(cx);
+                }
+            });
+        }));
+    }
+
+    /// The remark shown in one row of the Comment column: from the sheet, never from the disk.
+    pub(super) fn comment_text(&self, entry: &arke_core::Entry) -> SharedString {
+        let Some(model) = &self.model else {
+            return SharedString::default();
+        };
+        self.remarks
+            .note(&entry.name, (model.generation, model.version))
+            .map_or_else(String::new, |text| text.to_string())
+            .into()
+    }
+
+    /// Every remark of the folder on screen, for sorting and grouping by the Comment column.
+    pub(super) fn comment_map(&self) -> Option<Arc<HashMap<Arc<str>, Arc<str>>>> {
+        let model = self.model.as_ref()?;
+        self.remarks.notes((model.generation, model.version))
     }
 
     /// Opens FolderNote for the selected files and folders. Once it closes, Arke's windows are
@@ -210,6 +332,23 @@ fn cached_comment(path: &Path, is_dir: bool) -> String {
         guard.retain(|_, (at, _)| now.duration_since(*at) < Duration::from_secs(10));
     }
     text
+}
+
+/// Reads every remark of one folder. Runs on a background thread, so the sheet is ready before a
+/// row needs it.
+fn read_sheet(dir: &Path, entries: &[Entry]) -> HashMap<Arc<str>, Arc<str>> {
+    let mut notes = HashMap::new();
+    for entry in entries {
+        let path = dir.join(&*entry.name);
+        // Straight from the disk: the short-lived cache below would hand back the remark as it was
+        // before a FolderNote save.
+        if let Some(text) = read_comment(&path, entry.is_dir_like())
+            && !text.is_empty()
+        {
+            notes.insert(Arc::clone(&entry.name), Arc::from(text));
+        }
+    }
+    notes
 }
 
 fn read_comment(path: &Path, is_dir: bool) -> Option<String> {

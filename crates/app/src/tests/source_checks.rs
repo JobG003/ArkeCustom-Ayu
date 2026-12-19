@@ -676,6 +676,42 @@ fn workspace_sources() -> Vec<(String, PathBuf)> {
     sources
 }
 
+/// One function's body: from its signature to the line that closes it at the indentation methods
+/// keep.
+fn body_of_a_function<'a>(source: &'a str, signature: &str) -> &'a str {
+    let start = source.find(signature).expect("the function named");
+    let rest = &source[start..];
+    let end = rest.find("\n    }\n").unwrap_or(rest.len());
+    &rest[..end]
+}
+
+/// Drawing a row never touches the disk. The Comment column reads the sheet the folder's remarks
+/// were gathered into on a background thread (`explorer/remark_ayu.rs`), and drawing only looks a
+/// remark up in it: a read here would block the frame on the disk, once per row.
+#[test]
+fn the_comment_column_reads_no_disk_while_drawing() {
+    // What reads the disk: the two readers, the short-lived cache the properties window uses, and
+    // the search for FolderNote.
+    const NEVER: &[&str] = &[
+        "read_comment",
+        "cached_comment",
+        "read_ads",
+        "fs::",
+        "folder_note_exe",
+    ];
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/explorer/remark_ayu.rs");
+    let source = std::fs::read_to_string(path).unwrap();
+    for signature in ["fn comment_text", "fn comment_map"] {
+        let body = body_of_a_function(&source, signature);
+        for call in NEVER {
+            assert!(
+                !body.contains(call),
+                "{signature} calls {call}: remarks are read off the drawing thread"
+            );
+        }
+    }
+}
+
 /// Whether `code` names the `windows` or `windows_core` crate (`windows::Win32::...`,
 /// `::windows::core::...`), not a module of that name (`platform::windows::...`) or another
 /// crate ending in it (`gpui_windows::...`).

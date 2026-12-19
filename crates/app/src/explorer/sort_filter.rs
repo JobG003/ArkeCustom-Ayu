@@ -32,7 +32,7 @@ struct SortExtras {
     dir_sizes: Option<Arc<std::collections::HashMap<Arc<str>, u64>>>,
     pixels: Option<std::collections::HashMap<Arc<str>, u64>>,
     lengths: Option<std::collections::HashMap<Arc<str>, u64>>,
-    comments: Option<HashMap<Arc<str>, Arc<str>>>,
+    comments: Option<Arc<HashMap<Arc<str>, Arc<str>>>>,
 }
 
 /// The versions of what a sort used: folder sizes, system type names, picture sizes, lengths and
@@ -52,7 +52,7 @@ fn sort_entries(entries: &[Entry], spec: SortSpec, extras: &SortExtras) -> Vec<E
     let comment_sort =
         spec.column == SortColumn::Comment && spec.group.is_none() && spec.sections.is_none();
     if (comment_sort || comment_group)
-        && let Some(comments) = extras.comments.as_ref()
+        && let Some(comments) = extras.comments.as_deref()
     {
         return super::remark_ayu::sort_entries_by_comment(entries, spec, comments);
     }
@@ -168,13 +168,27 @@ impl Explorer {
         cx.notify();
     }
 
+    /// The remark sheet the sort reads (`None` when it doesn't sort or group by the Comment column,
+    /// or its sheet is for another listing). `remark_ayu.rs` reads it off the drawing thread.
+    fn remark_revision(&self, sort: SortSpec) -> Option<u64> {
+        if sort.column != SortColumn::Comment
+            && !sort.group.is_some_and(|g| g.column == SortColumn::Comment)
+        {
+            return None;
+        }
+        let model = self.model.as_ref()?;
+        self.remarks.rev((model.generation, model.version))
+    }
+
     /// Resorts on the background executor if the list order doesn't match the chosen sort
     /// (100k items take tens of ms, too slow for the UI thread).
     ///
     /// Sorting by size uses the background-computed folder sizes (`explorer/sizes.rs`). Resort when
     /// sizes change or when the list changes, since listings from the service carry no folder
-    /// sizes.
+    /// sizes. Remarks come off the drawing thread: the sheet a remark sort reads is asked for here
+    /// (`remark_ayu.rs`).
     pub(super) fn ensure_sorted(&mut self, cx: &mut Context<Self>) {
+        self.ensure_remarks(cx);
         let Some(model) = &self.model else { return };
         let want = self
             .sort
@@ -198,21 +212,14 @@ impl Explorer {
             .uses(SortColumn::Dimensions)
             .then(|| self.reads.sort_revision(model.generation, model.version))
             .flatten();
-        let have_pixels = sorted_by(self.resort.pixels);
         // The same for the lengths of the Length column (`explorer/length.rs`).
         let want_lengths = self
             .sort
             .uses(SortColumn::Length)
             .then(|| self.reads.sort_revision(model.generation, model.version))
             .flatten();
-        let have_lengths = sorted_by(self.resort.lengths);
         let list_sort = self.list_sort();
-        let needs_comments = list_sort.column == SortColumn::Comment
-            || list_sort
-                .group
-                .is_some_and(|g| g.column == SortColumn::Comment);
-        let want_comments = needs_comments.then_some(0u64);
-        let have_comments = sorted_by(self.resort.comments);
+        let want_comments = self.remark_revision(list_sort);
         let key = (
             model.generation,
             model.version,
@@ -227,9 +234,9 @@ impl Explorer {
         let only_sizes = model.sorted_by == list_sort;
         if (only_sizes
             && have == want
-            && have_pixels == want_pixels
-            && have_lengths == want_lengths
-            && have_comments == want_comments
+            && sorted_by(self.resort.pixels) == want_pixels
+            && sorted_by(self.resort.lengths) == want_lengths
+            && sorted_by(self.resort.comments) == want_comments
             && self.resort.type_names == want_type)
             || self.resort.inflight == Some(key)
         {
@@ -257,7 +264,7 @@ impl Explorer {
             dir_sizes: want.map(|_| self.folder_sizes.snapshot()),
             pixels: want_pixels.map(|_| self.reads.pixel_counts()),
             lengths: want_lengths.map(|_| self.reads.millis()),
-            comments: want_comments.map(|_| self.comment_map(&model.entries)),
+            comments: want_comments.and_then(|_| self.comment_map()),
         };
         let revs = (want, want_type, want_pixels, want_lengths, want_comments);
         let (generation, version) = (model.generation, model.version);

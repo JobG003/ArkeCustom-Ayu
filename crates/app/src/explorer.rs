@@ -1091,6 +1091,8 @@ pub(crate) struct Explorer {
     sections: groups::Sections,
     /// What the list's order was made with and the sort running now (`ensure_sorted`).
     resort: Resort,
+    /// The remarks of the folder on screen (`remark_ayu.rs` reads them off the drawing thread).
+    remarks: remark_ayu::Remarks,
     hidden_count: usize,
     pub(crate) selection: Selection,
     /// Cursor index in the displayed list (cache of `selection.cursor()`).
@@ -1290,6 +1292,8 @@ pub(crate) struct Explorer {
 pub(crate) struct DisplayPrefs {
     /// Show extensions (settings).
     pub(crate) show_extensions: bool,
+    /// Show the Comment column (settings): whether the folder's remarks are read at all.
+    pub(crate) show_comment: bool,
     /// Checkboxes next to items (settings).
     pub(crate) show_checkboxes: bool,
     /// The status row at the paper's bottom, with the item count (settings, #528).
@@ -1323,6 +1327,7 @@ impl DisplayPrefs {
     fn new(settings: &crate::settings::Settings) -> Self {
         Self {
             show_extensions: settings.show_extensions,
+            show_comment: settings.show_comment,
             show_checkboxes: settings.show_checkboxes,
             status_chip: settings.status_chip,
             group: settings.default_grouping(),
@@ -1527,6 +1532,7 @@ impl Explorer {
             right_press: None,
             sections: groups::Sections::new(),
             resort: Resort::default(),
+            remarks: remark_ayu::Remarks::default(),
             hidden_count: 0,
             selection: Selection::default(),
             cursor: None,
@@ -1707,6 +1713,7 @@ impl Explorer {
             cx.notify();
         }
         self.display.show_extensions = settings.show_extensions;
+        self.display.show_comment = settings.show_comment;
         self.display.show_checkboxes = settings.show_checkboxes;
         self.display.status_chip = settings.status_chip;
         let group = settings.default_grouping();

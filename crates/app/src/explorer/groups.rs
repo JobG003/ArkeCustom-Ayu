@@ -584,7 +584,7 @@ impl Explorer {
         let exact = similar.unwrap_or(view.len());
         let comments = basis
             .filter(|(column, _, _)| *column == SortColumn::Comment)
-            .map(|_| self.comment_map(&view));
+            .and_then(|_| self.comment_map());
         let rows = basis.map_or_default(|(column, today, folders_apart)| {
             let items = &view[..exact];
             let collapsed = &self.sections.collapsed;
@@ -595,7 +595,7 @@ impl Explorer {
                 folders_apart,
                 today,
                 collapsed,
-                comments.as_ref(),
+                comments.as_deref(),
             )
             .0
         });
@@ -719,7 +719,11 @@ impl Explorer {
         // Names only similar to the filter's text are in no section: they follow their own row
         // (`explorer/similar.rs`).
         let exact = self.similar_row().map_or(view.len(), |(at, _)| at);
-        let comments = (column == SortColumn::Comment).then(|| self.comment_map(&view));
+        let comments = if column == SortColumn::Comment {
+            self.comment_map()
+        } else {
+            None
+        };
         let (rows, row_of) = build(
             &view[..exact],
             depth,
@@ -727,7 +731,7 @@ impl Explorer {
             folders_apart,
             today,
             &self.sections.collapsed,
-            comments.as_ref(),
+            comments.as_deref(),
         );
         let hidden = hidden_ranges(&rows);
         let groups = Rc::new(Groups {

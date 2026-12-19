@@ -223,6 +223,9 @@ impl Explorer {
         // Before the columns are laid out: a zip has two of its own.
         self.sync_archive_facts();
         self.follow_localized(cx);
+        // The Comment column's remarks are read off this thread; ask for the folder's sheet before
+        // the rows look one up (`remark_ayu.rs`).
+        self.ensure_remarks(cx);
         // Windows' type names arrive after the first sort: order by what the column shows.
         if self.sort.uses(SortColumn::Type)
             && self.resort.type_names != Some(arke_core::format::type_names_version())
