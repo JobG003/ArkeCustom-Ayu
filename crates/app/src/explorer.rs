@@ -501,6 +501,11 @@ pub(crate) enum AppEvent {
     ShellCommandDone,
     /// Status bar message (Ok) or error (Err), already as display text.
     Notice(Result<String, String>),
+    /// 成功提示，附带一个可以直达并选中的路径；提示条上会多出“打开文件位置”。
+    NoticeAt {
+        message: String,
+        path: PathBuf,
+    },
     /// Items made by something other than a file operation (its name's locale key), recorded for
     /// Ctrl+Z.
     Made {

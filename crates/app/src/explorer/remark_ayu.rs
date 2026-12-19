@@ -640,24 +640,29 @@ impl Explorer {
                 if outcome.cleared > 0 {
                     refresh_arke_windows();
                 }
-                let backup = outcome
-                    .backup
+                let count = outcome.cleared;
+                let failed = outcome.failed;
+                let backup_path = outcome.backup;
+                let backup = backup_path
                     .as_ref()
                     .map_or_else(String::new, |path| path.display().to_string());
-                if outcome.failed > 0 {
+                if failed > 0 {
                     let _ = tx.send(AppEvent::Notice(Err(t!(
                         "remark.clear_partial",
-                        cleared = outcome.cleared,
-                        failed = outcome.failed,
+                        cleared = count,
+                        failed = failed,
                         path = backup
                     )
                     .into_owned())));
-                } else if outcome.cleared == 0 {
+                } else if count == 0 {
                     let _ = tx.send(AppEvent::Notice(Ok(t!("remark.none_cleared").into_owned())));
+                } else if let Some(path) = backup_path {
+                    let message = t!("remark.cleared", count = count, path = backup).into_owned();
+                    let _ = tx.send(AppEvent::NoticeAt { message, path });
                 } else {
                     let _ = tx.send(AppEvent::Notice(Ok(t!(
                         "remark.cleared",
-                        count = outcome.cleared,
+                        count = count,
                         path = backup
                     )
                     .into_owned())));
@@ -699,12 +704,13 @@ impl Explorer {
         spawn_thread("remark-export", move || {
             match export_remarks_csv(&folder, &stem, &current) {
                 Ok((count, path)) => {
-                    let _ = tx.send(AppEvent::Notice(Ok(t!(
+                    let message = t!(
                         "remark.exported",
                         count = count,
                         path = path.display().to_string()
                     )
-                    .into_owned())));
+                    .into_owned();
+                    let _ = tx.send(AppEvent::NoticeAt { message, path });
                 }
                 Err(error) => {
                     let _ = tx.send(AppEvent::Notice(Err(t!(
@@ -845,26 +851,35 @@ impl Explorer {
                     if outcome.written > 0 {
                         refresh_arke_windows();
                     }
-                    let backup = outcome.backup.display().to_string();
-                    if outcome.failed > 0 {
+                    let written = outcome.written;
+                    let failed = outcome.failed;
+                    let kept = outcome.kept;
+                    let missing = outcome.missing;
+                    let backup_path = outcome.backup;
+                    let backup = backup_path.display().to_string();
+                    if failed > 0 {
                         let _ = tx.send(AppEvent::Notice(Err(t!(
                             "remark.import_partial",
-                            written = outcome.written,
-                            failed = outcome.failed,
-                            kept = outcome.kept,
-                            missing = outcome.missing,
+                            written = written,
+                            failed = failed,
+                            kept = kept,
+                            missing = missing,
                             path = backup
                         )
                         .into_owned())));
                     } else {
-                        let _ = tx.send(AppEvent::Notice(Ok(t!(
+                        let message = t!(
                             "remark.imported",
-                            written = outcome.written,
-                            kept = outcome.kept,
-                            missing = outcome.missing,
+                            written = written,
+                            kept = kept,
+                            missing = missing,
                             path = backup
                         )
-                        .into_owned())));
+                        .into_owned();
+                        let _ = tx.send(AppEvent::NoticeAt {
+                            message,
+                            path: backup_path,
+                        });
                     }
                 }
                 Err(error) => {

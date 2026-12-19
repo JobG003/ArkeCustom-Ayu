@@ -2,6 +2,7 @@
 //! file operations and extraction, and errors, stacked in the paper's bottom-right.
 
 use rust_i18n::t;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,7 +11,7 @@ use gpui::{
     prelude::*, svg,
 };
 
-use super::super::{ErrorAction, Explorer};
+use super::super::{AppEvent, ErrorAction, Explorer};
 use super::Tone;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
@@ -304,6 +305,23 @@ impl Explorer {
                     // After this view's update: the action may read it (the sidebar does).
                     let run = std::rc::Rc::clone(&run);
                     cx.defer(move |cx| run(cx));
+                    cx.notify();
+                })),
+            ));
+        }
+        if let Some((_, path)) = self
+            .notice
+            .reveal
+            .as_ref()
+            .filter(|(text, _)| text == notice)
+        {
+            let path = path.clone();
+            actions.push((
+                t!("cmd.open_location"),
+                Box::new(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.notice.text = None;
+                    this.notice.reveal = None;
+                    let _ = this.events_tx.send(AppEvent::RevealPath(path.clone()));
                     cx.notify();
                 })),
             ));
@@ -1279,6 +1297,8 @@ pub(crate) struct Notice {
     /// Retry and "Eject with Windows" for a drive in use): ignored once the notice shows
     /// something else.
     pub(crate) actions: Vec<super::super::NoticeAction>,
+    /// 带路径的成功提示：提示文字和要直达并选中的文件/目录，只对同一段文字生效。
+    pub(crate) reveal: Option<(String, PathBuf)>,
     /// The toast's timer and fade.
     pub(crate) toast: NoticeToast,
 }
@@ -1289,6 +1309,7 @@ impl Notice {
             text: None,
             undo: None,
             actions: Vec::new(),
+            reveal: None,
             toast: NoticeToast::new(),
         }
     }
