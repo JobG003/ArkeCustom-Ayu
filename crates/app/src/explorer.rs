@@ -79,6 +79,7 @@ pub(crate) mod remark_ayu;
 pub(crate) mod remark_ayu_off;
 #[cfg(not(has_remark_ayu))]
 pub(crate) use remark_ayu_off as remark_ayu;
+pub(crate) mod remark_editor;
 pub(crate) mod restore_undo;
 #[cfg(test)]
 pub(crate) use refresh_flash::TINT as REFRESH_TINT;
@@ -1208,6 +1209,8 @@ pub(crate) struct Explorer {
     pub(crate) renders: u64,
     /// The confirmation dialog, open or fading out (`confirm.rs` keeps it).
     pub(crate) confirm_dialog: confirm::ConfirmDialog,
+    /// The remark editor, open or not (`remark_editor.rs` keeps it: it is ours, not upstream's).
+    pub(crate) remark_editor: remark_editor::RemarkEditor,
     /// Items a recycle left because they are too big for the Recycle Bin (or, off Windows, have
     /// no trash where they are), waiting to be asked about with why (the dialog needs a Window;
     /// asked during render, once no other dialog is open).
@@ -1597,6 +1600,7 @@ impl Explorer {
             #[cfg(test)]
             renders: 0,
             confirm_dialog: confirm::ConfirmDialog::new(),
+            remark_editor: remark_editor::RemarkEditor::default(),
             too_big_ask: None,
             redirect_ask: None,
             admin_ask: None,

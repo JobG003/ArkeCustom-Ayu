@@ -154,7 +154,7 @@ impl Explorer {
                 _ => self.paste_files(&PasteFiles, window, cx),
             },
             C::Rename => self.rename_file(&RenameFile, window, cx),
-            C::Remark => self.open_remark_dialog(&targets, cx),
+            C::Remark => self.open_remark_dialog(&targets, window, cx),
             C::ClearRemark => self.ask_clear_remarks(&targets, window, cx),
             C::ExportRemarks => self.export_remarks_table(cx),
             C::ImportRemarks => self.choose_remark_import(window, cx),

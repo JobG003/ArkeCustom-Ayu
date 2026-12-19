@@ -1081,6 +1081,38 @@ menu.remark:
   it: Nota
   pl: Notatka
   uk: "Нотатка"
+menu.remark_save:
+  en: Save
+  zh-TW: 儲存
+  zh-CN: 保存
+  de: Speichern
+  es: Guardar
+  pt-BR: Salvar
+  ja: 保存
+  ru: "Сохранить"
+  fr: Enregistrer
+  ko: 저장
+  th: บันทึก
+  vi: Lưu
+  it: Salva
+  pl: Zapisz
+  uk: "Зберегти"
+menu.remark_hint:
+  en: "Enter saves, Esc closes. Clear the box to remove the remark."
+  zh-TW: "Enter 儲存，Esc 關閉。清空輸入框即移除備註。"
+  zh-CN: "Enter 保存，Esc 关闭。清空输入框即移除备注。"
+  de: "Enter speichert, Esc schließt. Leeren entfernt die Notiz."
+  es: "Enter guarda, Esc cierra. Vaciar la caja quita la nota."
+  pt-BR: "Enter salva, Esc fecha. Esvaziar a caixa remove a nota."
+  ja: "Enter で保存、Esc で閉じる。空にすると備考を削除。"
+  ru: "Enter — сохранить, Esc — закрыть. Пустое поле удаляет заметку."
+  fr: "Entrée enregistre, Échap ferme. Vider le champ efface la note."
+  ko: "Enter 저장, Esc 닫기. 비우면 메모가 지워집니다."
+  th: "Enter บันทึก, Esc ปิด ล้างช่องเพื่อลบบันทึก"
+  vi: "Enter lưu, Esc đóng. Xóa trống để bỏ ghi chú."
+  it: "Invio salva, Esc chiude. Svuotare toglie la nota."
+  pl: "Enter zapisuje, Esc zamyka. Puste pole usuwa notatkę."
+  uk: "Enter — зберегти, Esc — закрити. Порожнє поле вилучає нотатку."
 menu.clear_remark:
   en: "Clear remark…"
   zh-TW: "清除備註…"

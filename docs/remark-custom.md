@@ -8,11 +8,13 @@
 
 ## 一、设计边界（先看这条）
 
-**写新备注仍靠外部程序 `FolderNote.exe`；单条清除和 CSV 批量导入已经在 Arke 里做，写之前先备份。**
+**写备注在 Arke 自己画的对话框里做（`explorer/remark_editor.rs`），不再调用外部程序；单条清除和 CSV 批量导入也都在 Arke 里，写之前先备份。**
 
-- 右键「备注」→ 后台线程启动 `FolderNote.exe`，把选中的路径传给它
-- 用户在那个程序里写完保存
-- 它关闭后，Arke 给所有标题含 "Arke" 的窗口发一次 F5，备注列重新读盘
+- 右键「备注」→ 弹 Arke 自己的对话框（`Dialog` + `TextInput`，深浅色主题跟着主界面）：上面一行是路径小字，中间是多行输入框，底部「保存 / 取消」
+- 打开时输入框里是当前备注（取自内存里的备注表，不读盘）；Enter 保存、Esc 关闭、点遮罩也关闭
+- 保存写入走 `remark_ayu.rs` 的 `save_comment`：文件夹写 `desktop.ini` 的 `InfoTip`；文件写 `SummaryInformation` PID 6，属性系统不支持时退回 `file-notes.json`；**清空输入框保存等于删除备注**
+- 保存成功后丢掉内存里的备注表（`forget_remarks`），下一帧后台重读当前目录，备注列、排序、分组、过滤一起更新
+- 原来调外部 `FolderNote.exe` 的路径（含 `FOLDERNOTE_EXE` 查找）已删除
 - 右键「清除备注…」→ 弹出确认框 → 确认后在后台线程执行：
   1. 先把每个待清项目的原值写进备份 JSON
   2. 备份完整落盘成功后才开始清
@@ -25,7 +27,7 @@
 
 批量导入也走同样原则：空白处右键「导入备注表…」→ 系统文件选择框选 CSV → 后台解析并与磁盘对账 → 弹窗显示新增/修改/不变/缺失条数 → 点「仅补写空缺」或「覆盖导入」→ 后台先写备份 `remark-backups\remark-import-时间.json`（动手前重新读一遍当前原值）→ 备份成功后写回 → 回读验证 → F5 刷新。导入前提示条数不通过就不写。
 
-`FolderNote.exe` 的查找顺序：环境变量 `FOLDERNOTE_EXE` → 程序同目录的 `FolderNote.exe` → `FolderNote\FolderNote.exe` → `folder-note\FolderNote.exe`。
+`remark_ayu.rs` 不在树里时（`build.rs` 的 `has_remark_ayu` 关掉），备注编辑框变成一个提示「这个版本没有备注功能」的占位，什么也不画。
 
 ---
 
@@ -74,6 +76,7 @@ CSV 固定为 UTF-8 BOM、CRLF 行尾，表头固定 `路径,备注`（不随语
 |---|---|---|
 | `crates/app/src/explorer/remark_ayu.rs` | 约 2500 | 全部实现：读取、后台整目录备注表与新文件补读、每路径缓存、展示取值、调起 FolderNote、排序比较、分组标签、只看有/无备注的纯内存过滤、确认后清除备注（备份、清 `desktop.ini` InfoTip / PID 6 / 备用流 / 两份 JSON、回读验证）、导出备注总表 CSV（合并两份记录与当前目录内存表、UTF-8 BOM、转义、原子写文件）、导入备注表（文件选择、RFC 4180 解析、对账计数、覆盖/补写、自动备份、写回 desktop.ini / PID 6 / 备用流 / 两份 JSON、回读验证） |
 | `crates/app/src/explorer/remark_ayu_off.rs` | 约 190 | 接口占位：`remark_ayu.rs` 被删掉时由 `build.rs` 自动切换过来，所有备注为空、过滤按钮不显示（`filter_available()` 返回 false）、清除/导出/导入提示功能未启用 |
+| `crates/app/src/explorer/remark_editor.rs` | 约 200 | 备注编辑框：`RemarkEditor` 状态（同时只有一个）、`open_remark_dialog`、`save_remark`、`close_remark_dialog`、`render_remark_editor`；用共享 `Dialog` + `TextInput` 画，Enter 保存 / Esc 关闭 / 点遮罩关闭；没有 `remark_ayu.rs` 时整块退化成占位（`#[cfg(not(has_remark_ayu))]`） |
 
 ### 平台层（Windows 专属能力）
 
@@ -101,6 +104,9 @@ CSV 固定为 UTF-8 BOM、CRLF 行尾，表头固定 `路径,备注`（不随语
 | `crates/app/src/explorer/menu.rs` | `MenuCommand::Remark`、`MenuCommand::ClearRemark`、`MenuCommand::ExportRemarks`、`MenuCommand::ImportRemarks` 枚举项；图标 `C::Remark \| C::ExportRemarks \| C::ImportRemarks => Icon::Remark`、`C::ClearRemark => Icon::Trash` |
 | `crates/app/src/explorer/menu/build.rs` | 剪切/复制/重命名之后插入「备注」（图标按钮行）；属性下方插入「清除备注…」文本行；背景菜单属性下方插入「导出备注总表」「导入备注表…」 |
 | `crates/app/src/explorer/menu/commands.rs` | 四行：`C::Remark`、`C::ClearRemark`、`C::ExportRemarks`、`C::ImportRemarks => self.choose_remark_import(window, cx)` |
+| `crates/app/src/explorer.rs`（编辑框） | 三行：`pub(crate) mod remark_editor;`、字段 `remark_editor: remark_editor::RemarkEditor`、初始化 `Default::default()` |
+| `crates/app/src/explorer/view.rs`（编辑框） | `render_floating` 里加一行 `self.render_remark_editor(window, cx),`，和确认框、冲突框并列 |
+| `crates/app/locales/menus.yml`（编辑框） | `menu.remark_save`、`menu.remark_hint`（15 种语言） |
 | `crates/app/src/explorer/confirm.rs` | `ConfirmAction::ClearRemarks { targets }`、`ConfirmAction::ImportRemarks { preview }`；`Confirm.between` 与 `ask_with_between` 让导入框有第三个按钮「仅补写空缺」；`confirm_between` / `confirm_ok` 分别走补写/覆盖；`render_questions` 调 `poll_remark_import` |
 | `crates/app/src/explorer/view.rs` | `before_render` 调 `poll_remark_import(window, cx)`，后台解析完的预览在下一帧弹对话框 |
 | `crates/platform/src/windows/streams.rs` | 新增 `remove_ads`、`set_summary_comment`、`clear_summary_comment`、`make_writable`、`set_hidden_system` 和对应测试 |

@@ -557,42 +557,34 @@ impl Explorer {
         cx.notify();
     }
 
-    /// Opens FolderNote for the selected files and folders. Once it closes, Arke's windows are
-    /// refreshed so the Comment column reads the remarks that were just saved.
-    pub(crate) fn open_remark_dialog(&self, targets: &[(PathBuf, bool)], cx: &mut Context<Self>) {
-        let exe = folder_note_exe();
-        let Some(exe) = exe else {
-            let _ = self.events_tx.send(AppEvent::Notice(Err(
-                "FolderNote.exe not found (put it beside Arke or set FOLDERNOTE_EXE)".to_owned(),
-            )));
-            cx.notify();
-            return;
-        };
-        let paths: Vec<PathBuf> = targets.iter().map(|(p, _)| p.clone()).collect();
-        let tx = self.events_tx.clone();
-        spawn_thread("remark", move || {
-            let mut command = std::process::Command::new(&exe);
-            for path in &paths {
-                command.arg(path);
-            }
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                command.creation_flags(0x0800_0000);
-            }
-            match command.spawn() {
-                Ok(mut child) => {
-                    let _ = child.wait();
-                    refresh_arke_windows();
-                }
-                Err(error) => {
-                    let _ = tx.send(AppEvent::Notice(Err(format!(
-                        "FolderNote failed to start: {error}"
-                    ))));
-                }
-            }
-        });
-        cx.notify();
+    /// Writes `text` as the remark of `path`, or clears it when `text` is empty: the one place the
+    /// editor's save goes through. A folder's remark is its `desktop.ini` InfoTip; a file's is the
+    /// Comment property in its own stream, with the fallback JSON when the file can't hold one.
+    pub(super) fn save_comment(path: &Path, is_dir: bool, text: &str) -> Result<(), String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return if is_dir {
+                clear_folder_comment(path)
+            } else {
+                clear_file_comment(path)
+            };
+        }
+        if is_dir {
+            write_folder_comment(path, text)
+        } else {
+            write_file_comment(path, text).map(|_| ())
+        }
+    }
+
+    /// A remark was just written: the sheet on screen no longer matches the disk, so it goes and
+    /// the next frame reads the folder again (`ensure_remarks`).
+    pub(super) fn forget_remarks(&mut self, cx: &mut Context<Self>) {
+        self.remarks.sheet = None;
+        self.remarks.asking = None;
+        self.remarks.scanned = 0;
+        self.remarks.reading = false;
+        self.remarks.view.replace(None);
+        self.ensure_remarks(cx);
     }
 
     /// Asks before clearing the remarks of `targets`. The dialog runs a background clear only
@@ -2243,26 +2235,6 @@ fn update_store(file: &Path, changes: &HashMap<String, (String, String)>) -> Res
         return Err(format!("could not write {}: {error}", file.display()));
     }
     Ok(())
-}
-
-/// Finds FolderNote without storing a personal path in the source: `FOLDERNOTE_EXE`, then
-/// beside Arke (`FolderNote.exe` or in a `FolderNote` folder).
-fn folder_note_exe() -> Option<PathBuf> {
-    if let Ok(path) = std::env::var("FOLDERNOTE_EXE") {
-        let path = PathBuf::from(path);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    let base = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    [
-        "FolderNote.exe",
-        "FolderNote\\FolderNote.exe",
-        "folder-note\\FolderNote.exe",
-    ]
-    .into_iter()
-    .map(|rel| base.join(rel))
-    .find(|path| path.is_file())
 }
 
 /// Refreshes the visible Arke windows without closing or replacing them: F5 re-lists the folder
