@@ -177,7 +177,7 @@ impl Explorer {
             return None;
         }
         let model = self.model.as_ref()?;
-        self.remarks.rev((model.generation, model.version))
+        self.remarks.rev(model.generation)
     }
 
     /// Resorts on the background executor if the list order doesn't match the chosen sort

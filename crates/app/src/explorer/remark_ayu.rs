@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use arke_core::{Entry, SortColumn, SortSpec};
+use arke_core::{Entry, Gen, SortColumn, SortSpec};
 use gpui::{Context, SharedString, Task};
 use parking_lot::Mutex;
 use rust_i18n::t;
@@ -40,8 +40,10 @@ const SETTLE: Duration = Duration::from_millis(120);
 
 /// Every remark in one folder, read on a background thread.
 struct Sheet {
-    /// The listing it was read for.
-    stamp: (u64, u64),
+    /// The listing generation it was read for: one folder as it was opened. A re-sort, a size
+    /// arriving or a file appearing bumps the listing's version but not its generation, so the
+    /// remark sheet stays valid through all of them.
+    generation: Gen,
     /// Remark text by the entry's name as the disk spells it; empty remarks are left out.
     notes: Arc<HashMap<Arc<str>, Arc<str>>>,
 }
@@ -52,8 +54,8 @@ struct Sheet {
 pub(crate) struct Remarks {
     /// The sheet read for the folder on screen.
     sheet: Option<Sheet>,
-    /// The listing a read is out for, so a second one isn't asked for.
-    asking: Option<(u64, u64)>,
+    /// The folder a read is out for, so a second one isn't asked for.
+    asking: Option<Gen>,
     /// Counts the sheets read: the sort records which one it used.
     rev: u64,
     /// The read running now.
@@ -61,26 +63,29 @@ pub(crate) struct Remarks {
 }
 
 impl Remarks {
-    /// One entry's remark, if the sheet is the one this listing read.
-    fn note(&self, name: &str, stamp: (u64, u64)) -> Option<Arc<str>> {
-        let sheet = self.sheet.as_ref().filter(|sheet| sheet.stamp == stamp)?;
+    /// One entry's remark, if the sheet is the one this folder was read for.
+    fn note(&self, name: &str, generation: Gen) -> Option<Arc<str>> {
+        let sheet = self
+            .sheet
+            .as_ref()
+            .filter(|sheet| sheet.generation == generation)?;
         sheet.notes.get(name).cloned()
     }
 
-    /// Every remark of the listing, if the sheet is the one it read.
-    fn notes(&self, stamp: (u64, u64)) -> Option<Arc<HashMap<Arc<str>, Arc<str>>>> {
+    /// Every remark of the folder on screen, if the sheet is the one it read.
+    fn notes(&self, generation: Gen) -> Option<Arc<HashMap<Arc<str>, Arc<str>>>> {
         self.sheet
             .as_ref()
-            .filter(|sheet| sheet.stamp == stamp)
+            .filter(|sheet| sheet.generation == generation)
             .map(|sheet| Arc::clone(&sheet.notes))
     }
 
     /// The version of the sheet the sort may use (`None` before the first read, or while the sheet
-    /// on screen is for another listing).
-    pub(super) fn rev(&self, stamp: (u64, u64)) -> Option<u64> {
+    /// on screen is for another folder).
+    pub(super) fn rev(&self, generation: Gen) -> Option<u64> {
         self.sheet
             .as_ref()
-            .filter(|sheet| sheet.stamp == stamp)
+            .filter(|sheet| sheet.generation == generation)
             .map(|_| self.rev)
     }
 }
@@ -98,19 +103,20 @@ impl Explorer {
     }
 
     /// Reads the folder's remarks on a background thread when the sheet on screen is for another
-    /// listing. Drawing a row only looks a remark up in that sheet: the disk is never touched while
-    /// the list is drawn or measured.
+    /// folder. Drawing a row only looks a remark up in that sheet: the disk is never touched while
+    /// the list is drawn or measured. The sheet belongs to the folder's listing generation, so the
+    /// re-sorts and deltas after it arrives keep it.
     pub(super) fn ensure_remarks(&mut self, cx: &mut Context<Self>) {
         let Some(model) = &self.model else { return };
-        let stamp = (model.generation, model.version);
+        let generation = model.generation;
         if !self.wants_remarks() {
-            // Nothing on screen asks for remarks: a sheet read for another listing goes.
+            // Nothing on screen asks for remarks: a sheet read for another folder goes.
             self.remarks.asking = None;
             if self
                 .remarks
                 .sheet
                 .as_ref()
-                .is_some_and(|sheet| sheet.stamp != stamp)
+                .is_some_and(|sheet| sheet.generation != generation)
             {
                 self.remarks.sheet = None;
             }
@@ -120,20 +126,20 @@ impl Explorer {
             .remarks
             .sheet
             .as_ref()
-            .is_some_and(|sheet| sheet.stamp == stamp)
-            || self.remarks.asking == Some(stamp)
+            .is_some_and(|sheet| sheet.generation == generation)
+            || self.remarks.asking == Some(generation)
         {
             return;
         }
         let dir = model.path.clone();
         let entries = Arc::clone(&model.entries);
-        self.remarks.asking = Some(stamp);
+        self.remarks.asking = Some(generation);
         self.remarks.task = Some(cx.spawn(async move |this, cx| {
             // A folder that keeps changing (a download, a build, a copy) is read once it settles:
             // reading it on every listing would read it back to back, row after row.
             cx.background_executor().timer(SETTLE).await;
             let settled = this
-                .update(cx, |this, _| this.remarks.asking == Some(stamp))
+                .update(cx, |this, _| this.remarks.asking == Some(generation))
                 .unwrap_or(false);
             if !settled {
                 return;
@@ -143,20 +149,22 @@ impl Explorer {
                 .spawn(async move { read_sheet(&dir, &entries) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.remarks.asking == Some(stamp) {
+                if this.remarks.asking == Some(generation) {
                     this.remarks.asking = None;
                 }
-                // A listing read meanwhile keeps its own sheet.
+                // The user moved on meanwhile: the sheet belongs to the folder it was read in.
                 if this
                     .model
                     .as_ref()
-                    .is_some_and(|model| (model.generation, model.version) == stamp)
+                    .is_some_and(|model| model.generation == generation)
                 {
+                    let count = notes.len();
                     this.remarks.rev += 1;
                     this.remarks.sheet = Some(Sheet {
-                        stamp,
+                        generation,
                         notes: Arc::new(notes),
                     });
+                    log::info!("remark: sheet for generation {generation} read, {count} remarks");
                     // Sorted or grouped by the remark: the order follows the sheet.
                     cx.notify();
                     this.ensure_sorted(cx);
@@ -171,7 +179,7 @@ impl Explorer {
             return SharedString::default();
         };
         self.remarks
-            .note(&entry.name, (model.generation, model.version))
+            .note(&entry.name, model.generation)
             .map_or_else(String::new, |text| text.to_string())
             .into()
     }
@@ -179,7 +187,7 @@ impl Explorer {
     /// Every remark of the folder on screen, for sorting and grouping by the Comment column.
     pub(super) fn comment_map(&self) -> Option<Arc<HashMap<Arc<str>, Arc<str>>>> {
         let model = self.model.as_ref()?;
-        self.remarks.notes((model.generation, model.version))
+        self.remarks.notes(model.generation)
     }
 
     /// Opens FolderNote for the selected files and folders. Once it closes, Arke's windows are
