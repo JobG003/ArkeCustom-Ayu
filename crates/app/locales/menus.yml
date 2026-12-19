@@ -1065,6 +1065,22 @@ menu.delete:
   it: Elimina
   pl: Usuń
   uk: Видалити
+menu.remark:
+  en: Remark
+  zh-TW: 備註
+  zh-CN: 备注
+  de: Notiz
+  es: Nota
+  pt-BR: Nota
+  ja: 備考
+  ru: "Заметка"
+  fr: "Note"
+  ko: "메모"
+  th: "บันทึก"
+  vi: Ghi chú
+  it: Nota
+  pl: Notatka
+  uk: "Нотатка"
 menu.select_all:
   en: Select all
   zh-TW: 全選

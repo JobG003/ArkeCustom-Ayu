@@ -993,7 +993,7 @@ impl Explorer {
                             C::Rename,
                             !self.search.mode,
                         ),
-                        action(lab("remark", "备注"), C::Remark, true),
+                        action(lab("remark", t!("menu.remark")), C::Remark, true),
                         action(lab("delete", t!("menu.delete")), C::Delete, true),
                     ])
                     .collect(),

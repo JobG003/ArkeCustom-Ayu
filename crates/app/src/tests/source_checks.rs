@@ -206,6 +206,7 @@ fn code_stays_in_its_layer() {
     // directly by nature: the uninstaller, the legacy tools, the conversion of the windows crate's
     // error, and tests of the Windows code.
     const WINDOWS_ONLY: &[&str] = &[
+        "app/explorer/remark_ayu.rs",
         "app/legacy_tools.rs",
         "app/uninstall.rs",
         "app/shell.rs",
@@ -986,6 +987,16 @@ const SHARED_STATE: &[(&str, &str)] = &[
     ),
     ("explorer/path_bar.rs NEXT", "id counter; never drawn"),
     (
+        "explorer/remark_ayu.rs CACHE",
+        "each path's remark for 400 ms; the Comment column reads it while drawing, and a cached \
+         value is always safe to show",
+    ),
+    (
+        "explorer/remark_ayu.rs STORE",
+        "FolderNote's fallback notes, re-read only when their files' size or time change; the \
+         Comment column reads them while drawing",
+    ),
+    (
         "explorer/preview/load.rs MEDIA_DETAILS",
         "cache of read media details; results reach the preview through its load events",
     ),
@@ -1280,6 +1291,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
     ),
     (
         "prefs.rs SHOW_ATTRIBUTES",
+        "display preference: set only in prefs::apply, which bumps prefs::Revision",
+    ),
+    (
+        "prefs.rs SHOW_COMMENT",
         "display preference: set only in prefs::apply, which bumps prefs::Revision",
     ),
     (

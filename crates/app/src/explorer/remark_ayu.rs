@@ -2,8 +2,10 @@
 //! briefly in memory, showing it in the Comment column, asking FolderNote to edit it, and
 //! sorting and grouping by it.
 //!
-//! Delete this file and the `mod remark_ayu;` line in `explorer.rs` and the project still
-//! builds — it just has no Remark feature.
+//! Everything the Remark feature does lives here. The rest of the tree keeps only one-line
+//! calls plus the column's entries in its own tables (the column enum, the settings switch, the
+//! language keys); `docs/remark-custom.md` lists every one of those, which is what a rebase onto
+//! a newer Arke has to look at.
 //!
 //! Where a remark lives:
 //! - Folders keep it in `desktop.ini` (`InfoTip`).
