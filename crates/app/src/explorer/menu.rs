@@ -174,6 +174,14 @@ pub(crate) enum MenuCommand {
     Copy,
     Paste,
     Rename,
+    /// Open FolderNote's remark editor for the selected items.
+    Remark,
+    /// Clear the selected items' remarks, after asking and backing the original values up.
+    ClearRemark,
+    /// Export every known remark to a CSV in Downloads.
+    ExportRemarks,
+    /// Pick a CSV remarks table, check it, then import it (overwrite or fill missing).
+    ImportRemarks,
     Delete,
     /// Delete's key with Shift: no Recycle Bin, after asking (Shift+Delete).
     DeleteForever,
@@ -349,9 +357,12 @@ pub(crate) const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::Copy | C::CopyAddress | C::DropCopy | C::CopyToPeer | C::CopyText => Icon::Copy,
         C::Paste => Icon::Paste,
         C::Rename | C::EditAddress => Icon::Rename,
-        C::Delete | C::DeleteForever | C::ClearHistory | C::DropRecycle | C::DropDelete => {
-            Icon::Trash
-        }
+        C::Delete
+        | C::DeleteForever
+        | C::ClearHistory
+        | C::ClearRemark
+        | C::DropRecycle
+        | C::DropDelete => Icon::Trash,
         C::CopyPath | C::CopyRelativePath => Icon::CopyPath,
         C::NewFolder | C::NewFolderIn | C::MoveToNewFolder => Icon::FolderPlus,
         C::Undo => Icon::Undo,
@@ -368,6 +379,7 @@ pub(crate) const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::TogglePin => Icon::Pin,
         C::NewTextFile | C::NewFileIn => Icon::Plus,
         C::Properties => Icon::Info,
+        C::Remark | C::ExportRemarks | C::ImportRemarks => Icon::Remark,
         C::OpenWith(_) | C::OpenWithType(_) | C::ChooseApp => Icon::OpenWith,
         C::ImportSettings => Icon::Settings,
         C::SetBackground => Icon::Image,

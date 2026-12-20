@@ -2,6 +2,7 @@
 //! folders) and the filter box and search on top of it.
 
 use rust_i18n::t;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -31,15 +32,30 @@ struct SortExtras {
     dir_sizes: Option<Arc<std::collections::HashMap<Arc<str>, u64>>>,
     pixels: Option<std::collections::HashMap<Arc<str>, u64>>,
     lengths: Option<std::collections::HashMap<Arc<str>, u64>>,
+    comments: Option<Arc<HashMap<Arc<str>, Arc<str>>>>,
 }
 
-/// The versions of what a sort used: folder sizes, system type names, picture sizes, lengths
-/// (`None` where unused).
-type SortRevs = (Option<u64>, Option<u32>, Option<u64>, Option<u64>);
+/// The versions of what a sort used: folder sizes, system type names, picture sizes, lengths and
+/// remarks (`None` where unused).
+type SortRevs = (
+    Option<u64>,
+    Option<u32>,
+    Option<u64>,
+    Option<u64>,
+    Option<u64>,
+);
 
 /// Returns a sorted copy. When sorting by size, `extras` supplies folder sizes; by Dimensions,
 /// pixel counts; by Length, lengths.
 fn sort_entries(entries: &[Entry], spec: SortSpec, extras: &SortExtras) -> Vec<Entry> {
+    let comment_group = spec.group.is_some_and(|g| g.column == SortColumn::Comment);
+    let comment_sort =
+        spec.column == SortColumn::Comment && spec.group.is_none() && spec.sections.is_none();
+    if (comment_sort || comment_group)
+        && let Some(comments) = extras.comments.as_deref()
+    {
+        return super::remark_ayu::sort_entries_by_comment(entries, spec, comments);
+    }
     if extras.dir_sizes.is_none() && extras.pixels.is_none() && extras.lengths.is_none() {
         return resort(entries, spec);
     }
@@ -102,6 +118,17 @@ pub(super) fn sectioned_sort(
         });
         return spec;
     }
+    // By remark the sections are "has a remark" and "no remark", with folders going into those
+    // groups unless "Folders as their own group" is on.
+    if sort.column == SortColumn::Comment {
+        spec.group = Some(GroupKey {
+            column: SortColumn::Comment,
+            ascending: sort.ascending,
+            folders_own: grouping.folders_own,
+            days,
+        });
+        return spec;
+    }
     if !grouping.folders_own {
         spec.sections = Some(days);
         if spec.date_sections().is_none() {
@@ -141,13 +168,27 @@ impl Explorer {
         cx.notify();
     }
 
+    /// The remark sheet the sort reads (`None` when it doesn't sort or group by the Comment column,
+    /// or its sheet is for another listing). `remark_ayu.rs` reads it off the drawing thread.
+    fn remark_revision(&self, sort: SortSpec) -> Option<u64> {
+        if sort.column != SortColumn::Comment
+            && !sort.group.is_some_and(|g| g.column == SortColumn::Comment)
+        {
+            return None;
+        }
+        let model = self.model.as_ref()?;
+        self.remarks.rev(model.generation)
+    }
+
     /// Resorts on the background executor if the list order doesn't match the chosen sort
     /// (100k items take tens of ms, too slow for the UI thread).
     ///
     /// Sorting by size uses the background-computed folder sizes (`explorer/sizes.rs`). Resort when
     /// sizes change or when the list changes, since listings from the service carry no folder
-    /// sizes.
+    /// sizes. Remarks come off the drawing thread: the sheet a remark sort reads is asked for here
+    /// (`remark_ayu.rs`).
     pub(super) fn ensure_sorted(&mut self, cx: &mut Context<Self>) {
+        self.ensure_remarks(cx);
         let Some(model) = &self.model else { return };
         let want = self
             .sort
@@ -171,15 +212,14 @@ impl Explorer {
             .uses(SortColumn::Dimensions)
             .then(|| self.reads.sort_revision(model.generation, model.version))
             .flatten();
-        let have_pixels = sorted_by(self.resort.pixels);
         // The same for the lengths of the Length column (`explorer/length.rs`).
         let want_lengths = self
             .sort
             .uses(SortColumn::Length)
             .then(|| self.reads.sort_revision(model.generation, model.version))
             .flatten();
-        let have_lengths = sorted_by(self.resort.lengths);
         let list_sort = self.list_sort();
+        let want_comments = self.remark_revision(list_sort);
         let key = (
             model.generation,
             model.version,
@@ -194,8 +234,9 @@ impl Explorer {
         let only_sizes = model.sorted_by == list_sort;
         if (only_sizes
             && have == want
-            && have_pixels == want_pixels
-            && have_lengths == want_lengths
+            && sorted_by(self.resort.pixels) == want_pixels
+            && sorted_by(self.resort.lengths) == want_lengths
+            && sorted_by(self.resort.comments) == want_comments
             && self.resort.type_names == want_type)
             || self.resort.inflight == Some(key)
         {
@@ -223,8 +264,9 @@ impl Explorer {
             dir_sizes: want.map(|_| self.folder_sizes.snapshot()),
             pixels: want_pixels.map(|_| self.reads.pixel_counts()),
             lengths: want_lengths.map(|_| self.reads.millis()),
+            comments: want_comments.and_then(|_| self.comment_map()),
         };
-        let revs = (want, want_type, want_pixels, want_lengths);
+        let revs = (want, want_type, want_pixels, want_lengths, want_comments);
         let (generation, version) = (model.generation, model.version);
         if only_sizes && model.entries.len() <= INLINE_SORT_MAX {
             // Small lists sort inline (under 1 ms) so a refresh doesn't briefly show name order.
@@ -265,7 +307,7 @@ impl Explorer {
         &mut self,
         sorted: Vec<Entry>,
         spec: SortSpec,
-        (sizes_rev, type_rev, pixels_rev, lengths_rev): SortRevs,
+        (sizes_rev, type_rev, pixels_rev, lengths_rev, comments_rev): SortRevs,
         cx: &mut Context<Self>,
     ) {
         let Some(model) = self.model.as_mut() else {
@@ -283,6 +325,7 @@ impl Explorer {
         if lengths_rev.is_some() {
             self.reads.ordered(model.generation, model.version);
         }
+        self.resort.comments = comments_rev.map(|rev| (model.generation, model.version, rev));
         self.ensure_filtered(cx);
         self.resolve_cursor();
         self.keep_arrival_in_view();
@@ -324,12 +367,12 @@ impl Explorer {
         if let Some(f) = self.shown_filter() {
             // Keep the previous result while the filter recomputes so the full list doesn't flash
             // back.
-            return Some(Arc::clone(&f.entries));
+            return Some(self.remark_filtered(Arc::clone(&f.entries)));
         }
         if let Some(tree) = self.tree_view() {
             return Some(tree);
         }
-        Some(Arc::clone(&model.entries))
+        Some(self.remark_filtered(Arc::clone(&model.entries)))
     }
 
     /// No name and no filters to search for (blank, or `content:""` still being typed).

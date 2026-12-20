@@ -57,6 +57,7 @@ pub mod system_report;
 pub mod takeover;
 pub mod taskbar_progress;
 pub mod text;
+pub mod streams;
 pub mod to_explorer;
 pub mod tray;
 pub mod video;

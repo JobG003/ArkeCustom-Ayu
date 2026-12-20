@@ -1079,6 +1079,38 @@ filter.date_year:
   it: Quest’anno
   pl: Ten rok
   uk: Цього року
+filter.has_remark:
+  en: Has remark
+  zh-TW: 有備註
+  zh-CN: 有备注
+  de: Mit Bemerkung
+  es: Con nota
+  pt-BR: Com nota
+  ja: メモあり
+  ru: "С заметкой"
+  fr: "Avec remarque"
+  ko: "메모 있음"
+  th: "มีบันทึก"
+  vi: Có ghi chú
+  it: Con nota
+  pl: Z notatką
+  uk: З нотаткою
+filter.no_remark:
+  en: No remark
+  zh-TW: 無備註
+  zh-CN: 无备注
+  de: Ohne Bemerkung
+  es: Sin nota
+  pt-BR: Sem nota
+  ja: メモなし
+  ru: "Без заметки"
+  fr: "Sans remarque"
+  ko: "메모 없음"
+  th: "ไม่มีบันทึก"
+  vi: Không ghi chú
+  it: Senza nota
+  pl: Bez notatki
+  uk: Без нотатки
 filter.section:
   en: Filters
   zh-TW: 篩選條件
@@ -2399,6 +2431,38 @@ group.no_attributes:
   it: Senza attributi
   pl: Bez atrybutów
   uk: Без атрибутів
+group.no_comment:
+  en: No remark
+  zh-TW: 無備註
+  zh-CN: 无备注
+  de: Keine Notiz
+  es: Sin nota
+  pt-BR: Sem nota
+  ja: 備考なし
+  ru: "Без заметки"
+  fr: "Aucune note"
+  ko: "메모 없음"
+  th: "ไม่มีบันทึก"
+  vi: Không có ghi chú
+  it: Nessuna nota
+  pl: Bez notatki
+  uk: "Без нотатки"
+group.has_comment:
+  en: Has remark
+  zh-TW: 有備註
+  zh-CN: 有备注
+  de: Mit Notiz
+  es: Con nota
+  pt-BR: Com nota
+  ja: 備考あり
+  ru: "С заметкой"
+  fr: "Avec une note"
+  ko: "메모 있음"
+  th: "มีบันทึก"
+  vi: Có ghi chú
+  it: Con nota
+  pl: Z notatką
+  uk: "З нотаткою"
 group.size_empty:
   en: Empty (0 KB)
   zh-TW: 空的（0 KB）
@@ -2819,6 +2883,22 @@ col.link_target:
   it: Destinazione del collegamento
   pl: Cel łącza
   uk: Ціль посилання
+col.comment:
+  en: "Remark"
+  zh-TW: "備註"
+  zh-CN: "备注"
+  de: Notiz
+  es: Nota
+  pt-BR: Nota
+  ja: 備考
+  ru: "Заметка"
+  fr: "Note"
+  ko: "메모"
+  th: "บันทึก"
+  vi: Ghi chú
+  it: Nota
+  pl: Notatka
+  uk: "Нотатка"
 col.dimensions:
   en: Dimensions
   zh-TW: 影像尺寸

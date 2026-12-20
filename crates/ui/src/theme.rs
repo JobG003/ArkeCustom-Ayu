@@ -462,6 +462,7 @@ scaled!(col_permissions, 90.);
 scaled!(col_link_target, 240.);
 scaled!(col_dimensions, 110.);
 scaled!(col_length, 84.);
+scaled!(col_comment, 180.);
 scaled!(col_packed, 112.);
 scaled!(col_ratio, 64.);
 scaled!(col_location, 260.);

@@ -37,6 +37,7 @@ use super::similar::SimilarRow;
 use super::{Explorer, spawn_thread};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::explorer::remark_ayu::{RemarkFilter, filter_available};
 use crate::theme;
 
 /// Minimum time between list updates while matches stream in.
@@ -428,6 +429,7 @@ impl Explorer {
         }
         self.panel.menu = None;
         self.write_query(text, None, false, window, cx);
+        self.set_remark_filter(RemarkFilter::All, cx);
     }
 
     /// Why Contents can't be used here: whole-PC search only knows names, and elsewhere see
@@ -461,7 +463,9 @@ impl Explorer {
 
     /// Some filter is set (Clear filters shows).
     pub(crate) fn any_filter(&self) -> bool {
-        FACETS.iter().any(|f| self.facet_value(*f).is_some()) || iq::has_content_term(&self.query)
+        FACETS.iter().any(|f| self.facet_value(*f).is_some())
+            || iq::has_content_term(&self.query)
+            || self.remark_filter_active()
     }
 
     /// Rows of `facet`'s menu for the current text.
@@ -561,6 +565,15 @@ impl Explorer {
             let at = cursor == Some(PanelItem::Filter(facet));
             self.filter_button(facet, at, cx)
         });
+        let remark_choices = (filter_available() && self.can_filter_by_remark())
+            .then(|| {
+                [RemarkFilter::Has, RemarkFilter::None].map(|choice| {
+                    let at = cursor == Some(PanelItem::Remark(choice));
+                    self.remark_choice(choice, at, cx)
+                })
+            })
+            .into_iter()
+            .flatten();
         div()
             .flex()
             .flex_col()
@@ -573,9 +586,53 @@ impl Explorer {
                     .flex()
                     .flex_wrap()
                     .gap(theme::s_8())
-                    .children(buttons),
+                    .children(buttons)
+                    .children(remark_choices),
             )
             .child(self.contents_row(cursor == Some(PanelItem::Contents), cx))
+            .into_any_element()
+    }
+
+    /// "Has remark" / "No remark": a toggle chip of the filter panel, mutually exclusive; clicking
+    /// the one that is on turns the remark filter off.
+    fn remark_choice(&self, choice: RemarkFilter, at: bool, cx: &mut Context<Self>) -> AnyElement {
+        let active = self.remark_filter() == choice;
+        let (id, label) = match choice {
+            RemarkFilter::Has => ("filter-remark-has", t!("filter.has_remark").into_owned()),
+            RemarkFilter::None => ("filter-remark-none", t!("filter.no_remark").into_owned()),
+            RemarkFilter::All => return div().into_any_element(),
+        };
+        div()
+            .id(id)
+            .a11y(gpui::Role::Button, label.clone())
+            .aria_toggled(crate::a11y::toggled(active))
+            .when(at, gpui::StatefulInteractiveElement::aria_active_descendant)
+            .flex_none()
+            .h(theme::h_ctl_md())
+            .px(theme::s_12())
+            .flex()
+            .items_center()
+            .rounded(theme::r_8())
+            .border_1()
+            .cursor_pointer()
+            .text_size(theme::fs_12())
+            .text_color(theme::text())
+            .whitespace_nowrap()
+            .border_color(if active {
+                theme::clear()
+            } else {
+                theme::line_strong()
+            })
+            .when(at, |d| d.shadow(theme::focus_ring()))
+            .when(active, |d| d.bg(theme::signal_wash()))
+            .when(!active, |d| {
+                d.bg(theme::wash()).hover(|s| s.bg(theme::wash_strong()))
+            })
+            .child(label)
+            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                this.panel.cursor = PanelItem::Remark(choice);
+                this.toggle_remark_filter(choice, cx);
+            }))
             .into_any_element()
     }
 
