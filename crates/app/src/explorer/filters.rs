@@ -37,6 +37,7 @@ use super::similar::SimilarRow;
 use super::{Explorer, spawn_thread};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::explorer::remark_ayu::{RemarkFilter, filter_available};
 use crate::theme;
 
 /// Minimum time between list updates while matches stream in.
@@ -428,6 +429,7 @@ impl Explorer {
         }
         self.panel.menu = None;
         self.write_query(text, None, false, window, cx);
+        self.set_remark_filter(RemarkFilter::All, cx);
     }
 
     /// Why Contents can't be used here: whole-PC search only knows names, and elsewhere see
@@ -461,7 +463,9 @@ impl Explorer {
 
     /// Some filter is set (Clear filters shows).
     pub(crate) fn any_filter(&self) -> bool {
-        FACETS.iter().any(|f| self.facet_value(*f).is_some()) || iq::has_content_term(&self.query)
+        FACETS.iter().any(|f| self.facet_value(*f).is_some())
+            || iq::has_content_term(&self.query)
+            || self.remark_filter_active()
     }
 
     /// Rows of `facet`'s menu for the current text.
@@ -561,6 +565,15 @@ impl Explorer {
             let at = cursor == Some(PanelItem::Filter(facet));
             self.filter_button(facet, at, cx)
         });
+        let remark_choices = (filter_available() && self.can_filter_by_remark())
+            .then(|| {
+                [RemarkFilter::Has, RemarkFilter::None].map(|choice| {
+                    let at = cursor == Some(PanelItem::Remark(choice));
+                    self.remark_choice(choice, at, cx)
+                })
+            })
+            .into_iter()
+            .flatten();
         div()
             .flex()
             .flex_col()
@@ -573,7 +586,8 @@ impl Explorer {
                     .flex()
                     .flex_wrap()
                     .gap(theme::s_8())
-                    .children(buttons),
+                    .children(buttons)
+                    .children(remark_choices),
             )
             .child(self.contents_row(cursor == Some(PanelItem::Contents), cx))
             .into_any_element()

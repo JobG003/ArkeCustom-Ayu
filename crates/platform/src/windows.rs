@@ -55,6 +55,7 @@ pub mod share;
 pub mod shell_drop;
 pub mod shell_new;
 pub mod shell_notify;
+pub mod streams;
 pub(crate) mod stuck_io;
 pub mod system_report;
 pub mod takeover;

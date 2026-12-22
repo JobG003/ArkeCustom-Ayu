@@ -332,21 +332,6 @@ pub(crate) struct CutMarks {
 
 impl Global for CutMarks {}
 
-/// Items just copied to the clipboard, which flash once in the pane that copied them
-/// ([`crate::motion::FLASH`] long): a light sign the copy went through, since a copy changes
-/// nothing else to look at.
-pub(crate) struct CopyFlash {
-    /// Differs per copy, so a second copy of the same items flashes again.
-    serial: u64,
-    /// The pane that copied them: the other side of a split tab doesn't flash.
-    view: gpui::EntityId,
-    parent: PathBuf,
-    names: HashSet<Arc<str>>,
-    at: std::time::Instant,
-}
-
-impl Global for CopyFlash {}
-
 /// A rename sent to the copy engine and not finished yet. The list still shows the old name
 /// until the watcher reports the new one, so an item opened in that moment (Enter or a double
 /// click right after naming a new folder) would open a path that is about to be gone: it opens
@@ -2056,22 +2041,11 @@ impl Explorer {
     ) {
         match result {
             Ok(seq) => {
-                // No toast: cut items are drawn faded until they are pasted, and copied ones
-                // flash once.
+                // No toast: cut items are drawn faded until they are pasted. Copies show
+                // nothing: a flash on the source rows read as flicker, so this build leaves
+                // them alone.
                 if cut {
                     cx.set_global(CutMarks { seq, parent, names });
-                } else {
-                    static NEXT_FLASH: std::sync::atomic::AtomicU64 =
-                        std::sync::atomic::AtomicU64::new(1);
-                    let serial = NEXT_FLASH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let view = cx.entity_id();
-                    cx.set_global(CopyFlash {
-                        serial,
-                        view,
-                        parent,
-                        names,
-                        at: std::time::Instant::now(),
-                    });
                 }
             }
             // The user said no to the question for an archive's password.
@@ -2100,24 +2074,6 @@ impl Explorer {
             .iter()
             .map(|n| marks.is_some_and(|m| m.names.contains(n)))
             .collect()
-    }
-
-    /// The copy flash for these names of the folder shown, while it runs in this pane: its
-    /// serial, and which of the names flash.
-    pub(crate) fn copy_flash_flags(
-        &self,
-        names: &[Arc<str>],
-        cx: &Context<Self>,
-    ) -> Option<(u64, Vec<bool>)> {
-        let flash = cx.try_global::<CopyFlash>().filter(|f| {
-            f.view == cx.entity_id()
-                && f.at.elapsed() < crate::motion::FLASH
-                && self.current_path() == Some(f.parent.as_path())
-        })?;
-        Some((
-            flash.serial,
-            names.iter().map(|n| flash.names.contains(n)).collect(),
-        ))
     }
 
     pub(super) fn paste_files(&mut self, _: &PasteFiles, _: &mut Window, cx: &mut Context<Self>) {

@@ -203,6 +203,7 @@ impl Explorer {
             self.preview
                 .update(cx, |p, cx| p.render_quick_look(window, cx)),
             self.render_confirm(window, cx),
+            self.render_remark_editor(window, cx),
             self.render_conflicts(window, cx),
         ]
         .into_iter()
@@ -227,6 +228,9 @@ impl Explorer {
         // Before the columns are laid out: a zip has two of its own.
         self.sync_archive_facts();
         self.follow_localized(cx);
+        // The Comment column's remarks are read off this thread; ask for the folder's sheet before
+        // the rows look one up (`remark_ayu/mod.rs`).
+        self.ensure_remarks(cx);
         // Windows' type names arrive after the first sort: order by what the column shows.
         if self.sort.uses(SortColumn::Type)
             && self.resort.type_names != Some(arke_core::format::type_names_version())
@@ -274,6 +278,7 @@ impl Explorer {
         self.poll_taken_name(window, cx);
         self.poll_properties_ask(window, cx);
         self.poll_conflict_ask(window, cx);
+        self.poll_remark_import(window, cx);
         self.schedule_notice_dismiss(cx);
         self.sync_preview(cx);
         self.sync_video(window, cx);

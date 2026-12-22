@@ -33,6 +33,8 @@ pub enum SortColumn {
     /// ([`SortSpec::sorted_with_extras`]). Anything without one comes last, whichever way the
     /// sort runs.
     Length,
+    /// The file's or folder's remark; supplied by the caller (the app sorts by it itself).
+    Comment,
 }
 
 impl SortColumn {
@@ -42,7 +44,7 @@ impl SortColumn {
     pub const fn starts_ascending(self) -> bool {
         matches!(
             self,
-            Self::Name | Self::Type | Self::Extension | Self::Attributes
+            Self::Name | Self::Type | Self::Extension | Self::Attributes | Self::Comment
         )
     }
 
@@ -50,7 +52,10 @@ impl SortColumn {
     /// (#1814, #286). By the other columns they make a group of their own in any case.
     #[must_use]
     pub const fn groups_folders(self) -> bool {
-        matches!(self, Self::Name | Self::Modified | Self::Created)
+        matches!(
+            self,
+            Self::Name | Self::Modified | Self::Created | Self::Comment
+        )
     }
 }
 
@@ -130,7 +135,8 @@ impl GroupKey {
             | SortColumn::Extension
             | SortColumn::Attributes
             | SortColumn::Dimensions
-            | SortColumn::Length => GroupRank::Small(0),
+            | SortColumn::Length
+            | SortColumn::Comment => GroupRank::Small(0),
         }
     }
 
@@ -148,6 +154,7 @@ impl GroupKey {
             SortColumn::Type | SortColumn::Dimensions | SortColumn::Length => type_cmp(a, b, types),
             SortColumn::Extension => a.extension().cmp(b.extension()),
             SortColumn::Attributes => a.attribute_letters().cmp(b.attribute_letters()),
+            SortColumn::Comment => Ordering::Equal,
             SortColumn::Name | SortColumn::Size | SortColumn::Modified | SortColumn::Created => {
                 ranks.0.cmp(&ranks.1)
             }
@@ -832,6 +839,8 @@ fn column_cmp(
             .then_with(|| a.attributes_shown().cmp(b.attributes_shown())),
         SortColumn::Dimensions => read_a.pixels.cmp(&read_b.pixels),
         SortColumn::Length => read_a.millis.cmp(&read_b.millis),
+        // Compared in the app from the remark cache; the core comparator alone ties.
+        SortColumn::Comment => Ordering::Equal,
     }
 }
 

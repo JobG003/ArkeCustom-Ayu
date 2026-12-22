@@ -99,29 +99,6 @@ pub(in crate::explorer) fn row_wash(
         })
 }
 
-/// Over a row or a tile just copied (Ctrl+C, Copy): the accent's wash once more, fading out, as a
-/// light sign the copy went through. File Explorer shows nothing for a copy (cut items fade
-/// instead, and stay faded). Drawn under the item's content, where a row's wash is; `serial`
-/// tells copies apart, so each one flashes anew.
-pub(in crate::explorer) fn copy_flash(serial: u64, tile: bool) -> impl IntoElement {
-    use gpui::AnimationExt as _;
-    let inset = theme::row_wash_inset();
-    div()
-        .debug_selector(|| "copy-flash".to_owned())
-        .absolute()
-        .left_0()
-        .right_0()
-        .when(tile, |d| d.top_0().bottom_0().rounded(theme::r_8()))
-        .when(!tile, |d| {
-            d.top(inset).bottom(inset).rounded(theme::r_row())
-        })
-        .with_animation(
-            ("copy-flash", usize::try_from(serial).unwrap_or(0)),
-            gpui::Animation::new(crate::motion::FLASH),
-            |el, t| el.bg(theme::blend(theme::signal_wash(), theme::clear(), t)),
-        )
-}
-
 /// The rename box's height in a Details row `row` high: 24, or the row's height in a shorter
 /// (compact) row, like Explorer's box filling its compact row.
 pub(super) fn rename_box_h(row: Pixels) -> Pixels {

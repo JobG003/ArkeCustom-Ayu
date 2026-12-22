@@ -31,9 +31,9 @@ use super::super::layout;
 use super::super::photos::Laid;
 use super::super::photos::dates::{Period, Timeline, short_month};
 use super::super::{DropPlace, Explorer, Look};
-use super::cells::{RenamePlace, copy_flash, name_cell};
+use super::cells::{RenamePlace, name_cell};
 use super::decor::Decoration;
-use super::list::{flash_at, sideways_is_not_down};
+use super::list::sideways_is_not_down;
 use super::name_text::NameText;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
@@ -223,7 +223,6 @@ impl Explorer {
             .iter()
             .filter_map(|&ix| entries.get(ix).map(|e| Arc::clone(&e.name)))
             .collect();
-        let flash = self.copy_flash_flags(&names, cx);
         let images = self.photo_media(&entries, laid, shown, ahead, cx);
         // Items with no header to read (videos, documents) take their thumbnail's shape.
         let scale = self.measured.ui_scale;
@@ -280,8 +279,7 @@ impl Explorer {
                     .top(px(cell.y - top + dy))
                     .w(px(cell.w))
                     .h(px(cell.h))
-                    .when_some(fade, |d, t| d.opacity(crate::motion::ease_out(t)))
-                    .children(flash_at(flash.as_ref(), k).map(|s| copy_flash(s, true)));
+                    .when_some(fade, |d, t| d.opacity(crate::motion::ease_out(t)));
                 let sliding = dx != 0. || dy != 0.;
                 Some((sliding, tile.into_any_element()))
             })

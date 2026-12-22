@@ -161,6 +161,8 @@ icons![
     Globe => "globe",
     Power => "power",
     Info => "info",
+    // The Remark command's own: a tag, so it reads apart from Properties' info at 16 px
+    Remark => "remark",
     // What only administrators may change (#586)
     Lock => "lock",
     // The UAC shield on what runs as administrator, as Windows marks it (#586): a light edge,

@@ -30,9 +30,8 @@ use super::super::{
 };
 use super::accept_drops_into;
 use super::cells::{
-    KnownHere, NamePress, RenamePlace, copy_flash, date_cell, hit_location, kind_icon,
-    lists_shares, location_box, name_cell, names_in, rename_box_h, row_wash, size_cell,
-    video_badge,
+    KnownHere, NamePress, RenamePlace, date_cell, hit_location, kind_icon, lists_shares,
+    location_box, name_cell, names_in, rename_box_h, row_wash, size_cell, video_badge,
 };
 use super::decor::{Decoration, Marks};
 use super::name_text::NameText;
@@ -269,6 +268,7 @@ impl Explorer {
                 .map_or_default(|target| target.to_string()),
             Col::Dimensions => self.dimensions_text(entry).to_string(),
             Col::Length => self.length_text(entry).to_string(),
+            Col::Comment => self.comment_text(entry).to_string(),
             Col::Packed => self.packed_text(entry),
             Col::Ratio => self.ratio_text(entry),
             Col::Size if entry.is_dir_like() => {
@@ -552,7 +552,6 @@ impl Explorer {
         // selection background.
         let single = self.selection.len() <= 1;
         let visible = names_in(&entries, range.clone());
-        let flash = self.copy_flash_flags(&visible, cx);
         let images = self.media_for(&entries, range.clone(), false, cx);
         let marks = Marks {
             cut_off: tips,
@@ -570,7 +569,6 @@ impl Explorer {
             .enumerate()
             .map(|(k, (ix, entry))| {
                 let decor = self.decoration(k, entry, &marks);
-                let copied = flash_at(flash.as_ref(), k);
                 let rename_input = renaming
                     .as_ref()
                     .filter(|(name, _)| *name == entry.name)
@@ -584,16 +582,14 @@ impl Explorer {
                 // Where an input method's composition shows (`list_ime.rs`).
                 let ime_anchor = (focused && cursor == Some(ix)).then(|| self.ime_anchor_probe());
                 self.row_shell(ix, is_selected, is_cursor, focused, cx)
-                    .when_some(decor.tip(), |d, tip| {
-                        d.tooltip(crate::workspace::tooltip(tip))
+                    .when_some(decor.row_tip(), |d, tip| {
+                        d.tooltip(crate::workspace::row_tooltip(tip))
                     })
                     .a11y_item(ix, is_selected, cursor == Some(ix), || {
                         self.item_a11y_label(entry)
                     })
                     .map(|row| self.tree_a11y(ix, entry, row, cx))
                     .map(|row| decor.dress(row))
-                    // Just copied: a flash over the row's wash, under its content.
-                    .children(copied.map(|serial| copy_flash(serial, false)))
                     .child(
                         self.name_block()
                             .children(check)
@@ -1001,7 +997,6 @@ impl Explorer {
             .min(entries.len())
             .max(start);
         let names = names_in(&entries, start..end);
-        let flash = self.copy_flash_flags(&names, cx);
         let images = self.media_for(&entries, start..end, true, cx);
         let tile = self.tile();
         let marks = self.marks(&entries, &names, start..end, images, tile.icon, cx);
@@ -1050,8 +1045,6 @@ impl Explorer {
                             .px(theme::s_4())
                             .gap(theme::s_4())
                             .map(|tile| decor.dress(tile))
-                            // Just copied: a flash under the tile's content.
-                            .children(flash_at(flash.as_ref(), k).map(|s| copy_flash(s, true)))
                             .child(
                                 div()
                                     .debug_selector(move || format!("tile-visual-{ix}"))
@@ -1736,11 +1729,16 @@ impl Explorer {
                 Some(_) if view_len == Some(0) && self.content_searching() => {
                     message(t!("list.searching_contents").to_string().into())
                 }
-                Some(_) if view_len == Some(0) && self.is_filtering() => self.no_match_state(
-                    t!("list.no_filter_match").into_owned(),
-                    Some(t!("list.no_filter_hint").into_owned()),
-                    cx,
-                ),
+                Some(_)
+                    if view_len == Some(0)
+                        && (self.is_filtering() || self.remark_filter_active()) =>
+                {
+                    self.no_match_state(
+                        t!("list.no_filter_match").into_owned(),
+                        Some(t!("list.no_filter_hint").into_owned()),
+                        cx,
+                    )
+                }
                 // A server without (visible) shares takes no new folders.
                 Some(model)
                     if view_len == Some(0) && model.complete && lists_shares(Some(&model.path)) =>
@@ -1948,11 +1946,4 @@ fn outline_button(
 pub(in crate::explorer) fn sideways_is_not_down(mut list: gpui::UniformList) -> gpui::UniformList {
     list.style().restrict_scroll_to_axis = Some(true);
     list
-}
-
-/// The copy flash's serial for the `k`th item drawn, if it is one of the items just copied
-/// ([`Explorer::copy_flash_flags`]).
-pub(super) fn flash_at(flash: Option<&(u64, Vec<bool>)>, k: usize) -> Option<u64> {
-    let (serial, flags) = flash?;
-    flags.get(k).copied().unwrap_or(false).then_some(*serial)
 }

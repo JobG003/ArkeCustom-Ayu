@@ -266,11 +266,12 @@ fn a_folder_is_not_pasted_into_itself(cx: &mut TestAppContext) {
     }
 }
 
-/// After Copy the copied rows flash once, quietly (no toast); after Cut the cut items stay faded
-/// in every view, the column view's parent column too, once a folder beside them is opened.
+/// After Copy the copied rows show nothing (this build dropped the flash); after Cut the cut
+/// items stay faded in every view, the column view's parent column too, once a folder beside
+/// them is opened.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
-fn copied_items_flash_and_cut_items_fade_in_the_parent_column(cx: &mut TestAppContext) {
+fn copied_items_show_nothing_and_cut_items_fade_in_the_parent_column(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(
         r"C:\m",
@@ -280,30 +281,16 @@ fn copied_items_flash_and_cut_items_fade_in_the_parent_column(cx: &mut TestAppCo
     let shell = Arc::new(FakeShell::default());
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\m");
     wait_until(cx, &view, "load", loaded(r"C:\m"));
-    // Order: one, a.txt, b.txt.
     let names: Vec<Arc<str>> = ["one", "a.txt", "b.txt"].map(Arc::from).to_vec();
 
     cx.simulate_keystrokes("down down ctrl-c");
     wait_shell("copied", || shell.clipboard().is_some_and(|c| !c.cut));
-    // The clipboard is written on its own thread; the flash starts once it reports back.
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let flashing = loop {
-        cx.run_until_parked();
-        if let Some((_, flags)) = view.update(cx, |v, cx| v.copy_flash_flags(&names, cx)) {
-            break flags;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for the copy flash"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    };
+    cx.run_until_parked();
     assert_eq!(
-        flashing,
-        [false, true, false],
-        "only the copied row flashes"
+        view.update(cx, |v, _| v.notice.text.clone()),
+        None,
+        "a copy is quiet: no toast and no flash"
     );
-    assert_eq!(view.update(cx, |v, _| v.notice.text.clone()), None);
 
     cx.simulate_keystrokes("down ctrl-x");
     wait_shell("cut", || shell.clipboard().is_some_and(|c| c.cut));

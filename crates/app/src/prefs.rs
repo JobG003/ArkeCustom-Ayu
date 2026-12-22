@@ -26,6 +26,7 @@ static SHOW_ATTRIBUTES: AtomicBool = AtomicBool::new(false);
 static SHOW_LINK_TARGET: AtomicBool = AtomicBool::new(false);
 static SHOW_DIMENSIONS: AtomicBool = AtomicBool::new(false);
 static SHOW_LENGTH: AtomicBool = AtomicBool::new(false);
+static SHOW_COMMENT: AtomicBool = AtomicBool::new(true);
 static SINGLE_CLICK: AtomicBool = AtomicBool::new(false);
 static POINT_TO_SELECT: AtomicBool = AtomicBool::new(true);
 /// Dragged column widths (px, 0 = default), in [`Col`] order
@@ -82,6 +83,8 @@ pub(crate) enum Col {
     Dimensions,
     /// A video's or audio file's length ("3:07"), read from the file in the background.
     Length,
+    /// The file's or folder's remark ("Comment" in Windows' property system, desktop.ini InfoTip).
+    Comment,
     /// The folder a search hit is in. Only search results have it: it isn't toggled or moved,
     /// but it is sized like the others.
     Location,
@@ -96,7 +99,7 @@ impl Col {
     /// The columns only a zip has, after the others.
     pub(crate) const OF_ZIP: [Self; 2] = [Self::Packed, Self::Ratio];
 
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 14] = [
         Self::Name,
         Self::Modified,
         Self::Created,
@@ -107,6 +110,7 @@ impl Col {
         Self::LinkTarget,
         Self::Dimensions,
         Self::Length,
+        Self::Comment,
         Self::Location,
         Self::Packed,
         Self::Ratio,
@@ -114,7 +118,7 @@ impl Col {
 
     /// The columns after Name in their default order. Size comes last, where it has always been;
     /// the newer ones sit between Type and Size.
-    pub(crate) const MOVABLE: [Self; 9] = [
+    pub(crate) const MOVABLE: [Self; 10] = [
         Self::Modified,
         Self::Created,
         Self::Type,
@@ -123,6 +127,7 @@ impl Col {
         Self::LinkTarget,
         Self::Dimensions,
         Self::Length,
+        Self::Comment,
         Self::Size,
     ];
 
@@ -143,6 +148,7 @@ impl Col {
             Self::LinkTarget => "link_target",
             Self::Dimensions => "dimensions",
             Self::Length => "length",
+            Self::Comment => "comment",
             Self::Location => "location",
             Self::Packed => "packed",
             Self::Ratio => "ratio",
@@ -168,6 +174,7 @@ impl Col {
             Self::Dimensions => t!("col.dimensions"),
             // The preview's "Length" row names it already.
             Self::Length => t!("preview.duration"),
+            Self::Comment => t!("col.comment"),
             Self::Location => t!("col.location"),
             Self::Packed => t!("col.packed"),
             Self::Ratio => t!("col.ratio"),
@@ -189,6 +196,7 @@ impl Col {
             Self::Attributes => S::Attributes,
             Self::Dimensions => S::Dimensions,
             Self::Length => S::Length,
+            Self::Comment => S::Comment,
             Self::LinkTarget | Self::Location | Self::Packed | Self::Ratio => return None,
         })
     }
@@ -206,6 +214,7 @@ impl Col {
             Self::LinkTarget => SHOW_LINK_TARGET.load(Ordering::Relaxed),
             Self::Dimensions => SHOW_DIMENSIONS.load(Ordering::Relaxed),
             Self::Length => SHOW_LENGTH.load(Ordering::Relaxed),
+            Self::Comment => SHOW_COMMENT.load(Ordering::Relaxed),
             Self::Location | Self::Packed | Self::Ratio => false,
         }
     }
@@ -223,6 +232,7 @@ impl Col {
             Self::LinkTarget => settings.show_link_target,
             Self::Dimensions => settings.show_dimensions,
             Self::Length => settings.show_length,
+            Self::Comment => settings.show_comment,
             Self::Location | Self::Packed | Self::Ratio => false,
         }
     }
@@ -240,6 +250,7 @@ impl Col {
             Self::LinkTarget => &mut settings.show_link_target,
             Self::Dimensions => &mut settings.show_dimensions,
             Self::Length => &mut settings.show_length,
+            Self::Comment => &mut settings.show_comment,
         })
     }
 
@@ -259,6 +270,7 @@ impl Col {
             Self::LinkTarget => theme::col_link_target(),
             Self::Dimensions => theme::col_dimensions(),
             Self::Length => theme::col_length(),
+            Self::Comment => theme::col_comment(),
             Self::Location => theme::col_location(),
             Self::Packed => theme::col_packed(),
             Self::Ratio => theme::col_ratio(),
@@ -687,6 +699,7 @@ pub(crate) fn apply(settings: &Settings, cx: &mut App) {
         (&SHOW_LINK_TARGET, settings.show_link_target),
         (&SHOW_DIMENSIONS, settings.show_dimensions),
         (&SHOW_LENGTH, settings.show_length),
+        (&SHOW_COMMENT, settings.show_comment),
     ] {
         changed |= slot.swap(value, Ordering::Relaxed) != value;
     }
@@ -823,6 +836,7 @@ mod tests {
                 Col::LinkTarget,
                 Col::Dimensions,
                 Col::Length,
+                Col::Comment,
                 Col::Modified,
                 Col::Created,
             ]

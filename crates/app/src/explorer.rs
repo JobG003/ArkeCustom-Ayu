@@ -77,6 +77,12 @@ pub(crate) mod photos;
 mod preview;
 mod reads;
 mod refresh_flash;
+#[cfg(has_remark_ayu)]
+pub(crate) mod remark_ayu;
+#[cfg(not(has_remark_ayu))]
+pub(crate) mod remark_ayu_off;
+#[cfg(not(has_remark_ayu))]
+pub(crate) use remark_ayu_off as remark_ayu;
 pub(crate) mod restore_undo;
 #[cfg(test)]
 pub(crate) use refresh_flash::TINT as REFRESH_TINT;
@@ -500,6 +506,15 @@ pub(crate) enum AppEvent {
     ShellCommandDone,
     /// Status bar message (Ok) or error (Err), already as display text.
     Notice(Result<String, String>),
+    /// 成功提示，附带一个可以直达并选中的路径；提示条上会多出“打开文件位置”。
+    NoticeAt {
+        message: String,
+        path: PathBuf,
+    },
+    /// 备注写入、清除或导入后，当前窗口只更新这些路径的备注，不再给所有窗口发 F5。
+    RemarksChanged {
+        paths: Vec<PathBuf>,
+    },
     /// Items made by something other than a file operation (its name's locale key), recorded for
     /// Ctrl+Z.
     Made {
@@ -1040,6 +1055,8 @@ struct Resort {
     pixels: Option<(Gen, u64, u64)>,
     /// The same for the lengths of the Length column.
     lengths: Option<(Gen, u64, u64)>,
+    /// The same for the remarks of the Comment column.
+    comments: Option<(Gen, u64, u64)>,
 }
 
 /// What the pane row decided on this frame that others act on (#474).
@@ -1109,6 +1126,8 @@ pub(crate) struct Explorer {
     sections: groups::Sections,
     /// What the list's order was made with and the sort running now (`ensure_sorted`).
     resort: Resort,
+    /// The remarks of the folder on screen (`remark_ayu/mod.rs` reads them off the drawing thread).
+    remarks: remark_ayu::Remarks,
     hidden_count: usize,
     pub(crate) selection: Selection,
     /// Cursor index in the displayed list (cache of `selection.cursor()`).
@@ -1222,6 +1241,8 @@ pub(crate) struct Explorer {
     pub(crate) renders: u64,
     /// The confirmation dialog, open or fading out (`confirm.rs` keeps it).
     pub(crate) confirm_dialog: confirm::ConfirmDialog,
+    /// The remark editor, open or not (the remark module keeps it: it is ours, not upstream's).
+    pub(crate) remark_editor: remark_ayu::RemarkEditor,
     /// Items a recycle left because they are too big for the Recycle Bin (or, off Windows, have
     /// no trash where they are), waiting to be asked about with why (the dialog needs a Window;
     /// asked during render, once no other dialog is open).
@@ -1319,6 +1340,8 @@ pub(crate) struct Explorer {
 pub(crate) struct DisplayPrefs {
     /// Show extensions (settings).
     pub(crate) show_extensions: bool,
+    /// Show the Comment column (settings): whether the folder's remarks are read at all.
+    pub(crate) show_comment: bool,
     /// Checkboxes next to items (settings).
     pub(crate) show_checkboxes: bool,
     /// The status row at the paper's bottom, with the item count (settings, #528).
@@ -1352,6 +1375,7 @@ impl DisplayPrefs {
     fn new(settings: &crate::settings::Settings) -> Self {
         Self {
             show_extensions: settings.show_extensions,
+            show_comment: settings.show_comment,
             show_checkboxes: settings.show_checkboxes,
             status_chip: settings.status_chip,
             group: settings.default_grouping(),
@@ -1565,6 +1589,7 @@ impl Explorer {
             right_press: None,
             sections: groups::Sections::new(),
             resort: Resort::default(),
+            remarks: remark_ayu::Remarks::default(),
             hidden_count: 0,
             selection: Selection::default(),
             cursor: None,
@@ -1625,6 +1650,7 @@ impl Explorer {
             #[cfg(test)]
             renders: 0,
             confirm_dialog: confirm::ConfirmDialog::new(),
+            remark_editor: remark_ayu::RemarkEditor::default(),
             too_big_ask: None,
             redirect_ask: None,
             admin_ask: None,
@@ -1747,6 +1773,7 @@ impl Explorer {
             self.display.preview_pane = settings.preview_pane;
             self.display.search_in_path = top_bar::tabs_in_title_bar_of(settings);
             self.display.show_extensions = settings.show_extensions;
+            self.display.show_comment = settings.show_comment;
             self.display.show_checkboxes = settings.show_checkboxes;
             self.display.status_chip = settings.status_chip;
             self.display.show_thumbnails = settings.show_thumbnails;

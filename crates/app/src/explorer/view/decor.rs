@@ -10,6 +10,7 @@
 //! One is made for every item drawn, in every frame: it only puts together what is known, and
 //! reads and asks nothing.
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
@@ -37,6 +38,7 @@ use crate::assets::Icon;
 use crate::media::{ItemPicture, MediaKey};
 use crate::shell::KnownFolder;
 use crate::theme;
+use crate::workspace::RowTip;
 
 /// How much shows of an item cut and not pasted yet, and of a hidden picture, like Explorer's.
 const FADED: f32 = 0.5;
@@ -61,6 +63,9 @@ pub(in crate::explorer) struct Marks {
     /// (the column view and the List view): Details' Name column is the user's to widen, and a
     /// tile shows two lines of the name.
     pub(in crate::explorer) cut_off: Vec<bool>,
+    /// Every remark of the folder shown, for the rows' tooltips ([`Explorer::comment_map`]): the
+    /// whole remark of a row the Comment column cuts off.
+    pub(in crate::explorer) comments: Option<Arc<HashMap<Arc<str>, Arc<str>>>>,
     pub(in crate::explorer) cloud: CloudMarks,
     /// Which of them need a password to be taken out of their archive (empty outside of one).
     pub(in crate::explorer) locked: Vec<bool>,
@@ -142,6 +147,8 @@ pub(in crate::explorer) struct Decoration {
     hidden: bool,
     cut: bool,
     tip: Option<SharedString>,
+    /// The item's whole remark, when it has one: the Comment column shows only its beginning.
+    remark: Option<SharedString>,
 }
 
 impl Explorer {
@@ -166,6 +173,7 @@ impl Explorer {
             known: self.known_folders(here, entries, items, cx),
             cut: self.cut_flags(names, cx),
             cut_off: Vec::new(),
+            comments: self.comment_map(),
             cloud: CloudMarks::Listed(
                 here.is_some_and(|p| self.in_cloud(p)),
                 self.cloud.snapshot(),
@@ -288,6 +296,11 @@ impl Explorer {
         };
         let cut_off = marks.cut_off.get(k).copied().unwrap_or(false);
         let name = self.shown_name_of(entry);
+        let remark = marks
+            .comments
+            .as_ref()
+            .and_then(|comments| comments.get(&*entry.name))
+            .map(|remark| SharedString::from(&**remark));
         let found = marks
             .words
             .as_ref()
@@ -306,6 +319,7 @@ impl Explorer {
             hidden: entry.dimmed(),
             cut: marks.cut.get(k).copied().unwrap_or(false),
             tip: cut_off.then(|| whole_name(entry)),
+            remark,
         }
     }
 }
@@ -383,6 +397,20 @@ impl Decoration {
             self.drew("tooltip");
         }
         self.tip.clone()
+    }
+
+    /// What a row's tooltip tells: the whole name where the view cuts it off, and the whole remark
+    /// the item carries. Nothing when there is neither.
+    pub(in crate::explorer) fn row_tip(&self) -> Option<RowTip> {
+        let tip = RowTip {
+            name: self.tip(),
+            remark: self.remark.clone(),
+        };
+        #[cfg(test)]
+        if tip.remark.is_some() {
+            self.drew("remark-tooltip");
+        }
+        (!tip.is_empty()).then_some(tip)
     }
 
     /// `el`, the item's row or tile, in a hidden item's color if it is one, and translucent while

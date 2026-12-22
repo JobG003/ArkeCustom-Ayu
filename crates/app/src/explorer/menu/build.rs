@@ -731,6 +731,8 @@ impl Explorer {
                     Some("Alt+Enter"),
                     C::Properties,
                 ),
+                item(t!("menu.export_remarks"), None, C::ExportRemarks),
+                item(t!("menu.import_remarks"), None, C::ImportRemarks),
                 MenuEntry::Separator,
                 // Windows background menu: New (file types), Open in Terminal, third-party items.
                 more_options(),
@@ -987,6 +989,7 @@ impl Explorer {
                 Some("Alt+Enter"),
                 C::Properties,
             ),
+            item(t!("menu.clear_remark"), None, C::ClearRemark),
             MenuEntry::Separator,
             more_options(),
             MenuEntry::Separator,
@@ -1003,6 +1006,7 @@ impl Explorer {
                             C::Rename,
                             !self.search.mode,
                         ),
+                        action(lab("remark", t!("menu.remark")), C::Remark, true),
                         action(lab("delete", t!("menu.delete")), C::Delete, true),
                     ])
                     .collect(),

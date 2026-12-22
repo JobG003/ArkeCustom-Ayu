@@ -206,6 +206,7 @@ fn code_stays_in_its_layer() {
     // directly by nature: the uninstaller, the legacy tools, the conversion of the windows crate's
     // error, and tests of the Windows code.
     const WINDOWS_ONLY: &[&str] = &[
+        "app/explorer/remark_ayu/mod.rs",
         "app/legacy_tools.rs",
         "app/uninstall.rs",
         "app/shell.rs",
@@ -388,8 +389,10 @@ const STAYS_LOCAL: &[&str] = &[
     "workspace/tabghost.rs ghost_chip",
     // As tall as the tab strip and narrower than any IconButton (24 by 32).
     "workspace/tabstrip.rs strip_scroll_button",
-    // The bubble every tooltip draws in: a tooltip, not a control.
+    // The bubble every tooltip draws in, and the pieces of a row's bubble: tooltips, not controls.
     "workspace/tooltips.rs tooltip_card",
+    "workspace/tooltips.rs row_card",
+    "workspace/tooltips.rs card_chrome",
 ];
 /// What drawing through a component looks like in a function's body.
 const COMPONENTS: &[&str] = &[
@@ -673,6 +676,59 @@ fn workspace_sources() -> Vec<(String, PathBuf)> {
         }
     }
     sources
+}
+
+/// One function's body: from its signature to the line that closes it at the indentation methods
+/// keep.
+fn body_of_a_function<'a>(source: &'a str, signature: &str) -> &'a str {
+    let start = source.find(signature).expect("the function named");
+    let rest = &source[start..];
+    let end = rest.find("\n    }\n").unwrap_or(rest.len());
+    &rest[..end]
+}
+
+/// Drawing a row never touches the disk. The Comment column reads the sheet the folder's remarks
+/// were gathered into on a background thread (`explorer/remark_ayu/mod.rs`), and drawing only looks a
+/// remark up in it: a read here would block the frame on the disk, once per row.
+#[test]
+fn the_comment_column_reads_no_disk_while_drawing() {
+    // What reads the disk: the two readers, the short-lived cache the properties window uses, and
+    // the search for FolderNote.
+    const NEVER: &[&str] = &[
+        "read_comment",
+        "cached_comment",
+        "read_ads",
+        "fs::",
+        "folder_note_exe",
+    ];
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/explorer/remark_ayu/mod.rs");
+    // With the optional module deleted the drawing path has no remark calls left to check.
+    if let Ok(source) = std::fs::read_to_string(path) {
+        for signature in ["fn comment_text", "fn comment_map"] {
+            let body = body_of_a_function(&source, signature);
+            for call in NEVER {
+                assert!(
+                    !body.contains(call),
+                    "{signature} calls {call}: remarks are read off the drawing thread"
+                );
+            }
+        }
+    }
+    // A row's tooltip tells the remark the decoration found in the sheet, and the decoration is
+    // made for every item of every frame: it must look it up there too.
+    let decorating =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/explorer/view/decor.rs");
+    let source = std::fs::read_to_string(decorating).unwrap();
+    for signature in ["fn decoration", "fn row_tip"] {
+        let body = body_of_a_function(&source, signature);
+        for call in NEVER {
+            assert!(
+                !body.contains(call),
+                "{signature} calls {call}: remarks are read off the drawing thread"
+            );
+        }
+    }
 }
 
 /// Whether `code` names the `windows` or `windows_core` crate (`windows::Win32::...`,
@@ -1004,6 +1060,16 @@ const SHARED_STATE: &[(&str, &str)] = &[
     ),
     ("explorer/path_bar.rs NEXT", "id counter; never drawn"),
     (
+        "explorer/remark_ayu/mod.rs CACHE",
+        "each path's remark for 400 ms, only for the properties window; drawing reads the \
+         background remark sheet",
+    ),
+    (
+        "explorer/remark_ayu/mod.rs STORE",
+        "FolderNote's fallback notes, re-read only when their files' size or time change; read \
+         on the background remark threads",
+    ),
+    (
         "explorer/preview/load.rs MEDIA_DETAILS",
         "cache of read media details; results reach the preview through its load events",
     ),
@@ -1034,10 +1100,6 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "layout/marks.rs MARKS",
         "where the layout editor's items were drawn, set only while it is open; a change \
          redraws the window it is open in",
-    ),
-    (
-        "explorer/ops.rs NEXT_FLASH",
-        "id counter for copy flashes; never drawn",
     ),
     (
         "media.rs THUMBNAIL_HANDLERS",
@@ -1306,6 +1368,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
     ),
     (
         "prefs.rs SHOW_ATTRIBUTES",
+        "display preference: set only in prefs::apply, which bumps prefs::Revision",
+    ),
+    (
+        "prefs.rs SHOW_COMMENT",
         "display preference: set only in prefs::apply, which bumps prefs::Revision",
     ),
     (
@@ -1651,6 +1717,8 @@ const SHARED_STATE: &[(&str, &str)] = &[
 #[test]
 fn shared_state_is_listed() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    // The Remark implementation is optional: when its file is deleted so are its statics.
+    let has_remark = dir.join("explorer/remark_ayu/mod.rs").is_file();
     let mut problems = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for (name, path) in rust_sources(&dir) {
@@ -1673,6 +1741,9 @@ fn shared_state_is_listed() {
         }
     }
     for (entry, _) in SHARED_STATE {
+        if !has_remark && entry.starts_with("explorer/remark_ayu/mod.rs ") {
+            continue;
+        }
         if !seen.contains(*entry) {
             problems.push(format!(
                 "{entry}: listed in SHARED_STATE, but there is no such static: take it off \
@@ -1724,11 +1795,6 @@ const NOT_DRAWN: &[(&str, &str)] = &[
         "explorer/dnd.rs RecycledDragStart",
         "Recycle Bin items a drag is starting with, read once when the drag begins and removed \
          when it ends; nothing draws from it",
-    ),
-    (
-        "explorer/ops.rs CopyFlash",
-        "the rows to flash after a copy, read as the list draws; set with the notify that \
-         redraws the pane and cleared by its own timer, which notifies too",
     ),
     (
         "recycle_bin.rs BinCut",

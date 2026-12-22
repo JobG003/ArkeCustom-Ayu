@@ -1081,6 +1081,102 @@ menu.delete:
   it: Elimina
   pl: Usuń
   uk: Видалити
+menu.remark:
+  en: Remark
+  zh-TW: 備註
+  zh-CN: 备注
+  de: Notiz
+  es: Nota
+  pt-BR: Nota
+  ja: 備考
+  ru: "Заметка"
+  fr: "Note"
+  ko: "메모"
+  th: "บันทึก"
+  vi: Ghi chú
+  it: Nota
+  pl: Notatka
+  uk: "Нотатка"
+menu.remark_save:
+  en: Save
+  zh-TW: 儲存
+  zh-CN: 保存
+  de: Speichern
+  es: Guardar
+  pt-BR: Salvar
+  ja: 保存
+  ru: "Сохранить"
+  fr: Enregistrer
+  ko: 저장
+  th: บันทึก
+  vi: Lưu
+  it: Salva
+  pl: Zapisz
+  uk: "Зберегти"
+menu.remark_hint:
+  en: "Enter saves, Esc closes. Use Clear remark to remove the remark."
+  zh-TW: "Enter 儲存，Esc 關閉。清除備註請按「清除備註」。"
+  zh-CN: "Enter 保存，Esc 关闭。要移除备注请点“清除备注”。"
+  de: "Enter speichert, Esc schließt. „Notiz löschen“ entfernt die Notiz."
+  es: "Enter guarda, Esc cierra. Usa «Borrar nota» para quitar la nota."
+  pt-BR: "Enter salva, Esc fecha. Use “Limpar nota” para remover a nota."
+  ja: "Enter で保存、Esc で閉じる。備考を消すには「備考を消去」を押します。"
+  ru: "Enter — сохранить, Esc — закрыть. Чтобы удалить заметку, нажмите «Очистить заметку»."
+  fr: "Entrée enregistre, Échap ferme. Utilisez « Effacer la note » pour retirer la note."
+  ko: "Enter 저장, Esc 닫기. 메모를 지우려면 ‘메모 지우기’를 누르세요."
+  th: "Enter บันทึก, Esc ปิด กด “ล้างบันทึก” เพื่อลบบันทึก"
+  vi: "Enter lưu, Esc đóng. Nhấn “Xóa ghi chú” để xóa ghi chú."
+  it: "Invio salva, Esc chiude. Usa «Cancella nota» per togliere la nota."
+  pl: "Enter zapisuje, Esc zamyka. Aby usunąć notatkę, wybierz „Wyczyść notatkę”."
+  uk: "Enter — зберегти, Esc — закрити. Щоб вилучити нотатку, натисніть «Очистити нотатку»."
+menu.clear_remark:
+  en: "Clear remark…"
+  zh-TW: "清除備註…"
+  zh-CN: "清除备注…"
+  de: "Notiz löschen…"
+  es: "Borrar nota…"
+  pt-BR: "Limpar nota…"
+  ja: "備考を消去…"
+  ru: "Очистить заметку…"
+  fr: "Effacer la note…"
+  ko: "메모 지우기…"
+  th: "ล้างบันทึก…"
+  vi: "Xóa ghi chú…"
+  it: "Cancella nota…"
+  pl: "Wyczyść notatkę…"
+  uk: "Очистити нотатку…"
+menu.export_remarks:
+  en: "Export remarks table"
+  zh-TW: "匯出備註總表"
+  zh-CN: "导出备注总表"
+  de: "Notizübersicht exportieren"
+  es: "Exportar tabla de notas"
+  pt-BR: "Exportar tabela de notas"
+  ja: "備考一覧をエクスポート"
+  ru: "Экспортировать таблицу заметок"
+  fr: "Exporter le tableau des notes"
+  ko: "메모 목록 내보내기"
+  th: "ส่งออกตารางบันทึก"
+  vi: "Xuất bảng ghi chú"
+  it: "Esporta tabella note"
+  pl: "Eksportuj tabelę notatek"
+  uk: "Експортувати таблицю нотаток"
+menu.import_remarks:
+  en: "Import remarks table…"
+  zh-TW: "匯入備註表…"
+  zh-CN: "导入备注表…"
+  de: "Notiztabelle importieren…"
+  es: "Importar tabla de notas…"
+  pt-BR: "Importar tabela de notas…"
+  ja: "備考一覧をインポート…"
+  ru: "Импортировать таблицу заметок…"
+  fr: "Importer un tableau de notes…"
+  ko: "메모 목록 가져오기…"
+  th: "นำเข้าตารางบันทึก…"
+  vi: "Nhập bảng ghi chú…"
+  it: "Importa tabella note…"
+  pl: "Importuj tabelę notatek…"
+  uk: "Імпортувати таблицю нотаток…"
 menu.select_all:
   en: Select all
   zh-TW: 全選

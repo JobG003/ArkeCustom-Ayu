@@ -202,8 +202,15 @@ impl Explorer {
             AppEvent::BinAsk(ask) => self.handle_bin_ask(ask, cx),
             AppEvent::Notice(Ok(msg)) => {
                 self.notice.text = Some(msg);
+                self.notice.reveal = None;
                 cx.notify();
             }
+            AppEvent::NoticeAt { message, path } => {
+                self.notice.text = Some(message.clone());
+                self.notice.reveal = Some((message, path));
+                cx.notify();
+            }
+            AppEvent::RemarksChanged { paths } => self.remarks_changed(paths, cx),
             AppEvent::Made { verb, items } => {
                 let undo = crate::shell::Undo::Remove(items);
                 super::ops::UndoHistory::push(cx, verb, undo, None, true);

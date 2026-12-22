@@ -297,6 +297,21 @@ fn main() {
         return;
     }
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+    // The Remark feature lives in one optional module, `src/explorer/remark_ayu/mod.rs`. Without
+    // it the explorer compiles against `remark_ayu_off.rs` and Arke simply has no remarks; watching
+    // the module makes adding or deleting it rerun this script.
+    let remark = manifest.join("src/explorer/remark_ayu/mod.rs");
+    // Watch the file and its directory: a restored file can keep an old modification time, and
+    // Cargo compares times, while the directory's contents still change when the file comes back.
+    println!("cargo:rerun-if-changed={}", remark.display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        manifest.join("src/explorer").display()
+    );
+    println!("cargo:rustc-check-cfg=cfg(has_remark_ayu)");
+    if remark.is_file() {
+        println!("cargo:rustc-cfg=has_remark_ayu");
+    }
     let version = env_or("ARKE_VERSION", || {
         std::env::var("CARGO_PKG_VERSION").unwrap_or_default()
     });
