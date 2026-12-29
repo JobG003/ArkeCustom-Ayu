@@ -1,0 +1,56 @@
+# Installs the Inno Setup that builds installer/arke.iss and points ISCC at it (xtask reads ISCC
+# first, so a different Inno Setup on the runner image isn't used).
+#
+# 6.7.4 or later: 6.7.0 to 6.7.3 pass Windows' RedirectionGuard on to the Arke that Setup starts,
+# which then can't open junctions such as Scoop's `current` (#406). Chocolatey only has 6.7.1, so
+# it comes from the project's own release, checked against its SHA-256 (the release asset's
+# `digest`). Update the version and the hash together.
+name: install Inno Setup
+description: Installs a pinned Inno Setup, checked against its SHA-256, and sets ISCC
+
+runs:
+  using: composite
+  steps:
+    - name: install Inno Setup
+      shell: pwsh
+      env:
+        INNO_URL: https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+        INNO_SHA256: a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $setup = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+        Invoke-WebRequest -Uri $env:INNO_URL -OutFile $setup -UseBasicParsing
+        $hash = (Get-FileHash -Path $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($hash -ne $env:INNO_SHA256) { throw "Inno Setup SHA-256 mismatch: $hash" }
+        $dir = Join-Path $env:RUNNER_TEMP 'inno-setup'
+        $switches = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/ALLUSERS', '/NOICONS', "/DIR=$dir"
+        $installed = Start-Process -FilePath $setup -ArgumentList $switches -Wait -PassThru
+        if ($installed.ExitCode -ne 0) { throw "Inno Setup install failed ($($installed.ExitCode))" }
+        $iscc = Join-Path $dir 'ISCC.exe'
+        if (-not (Test-Path $iscc)) { throw "$iscc not found" }
+        "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+    # Chinese and Vietnamese are unofficial translations that Inno Setup's own installer leaves
+    # out, so installer/arke.iss would drop them without a word (#2301). They come from the
+    # source tag that matches the installed version, each checked against its SHA-256. Update
+    # the tag and the hashes together with the version above.
+    - name: add unofficial Inno Setup translations
+      shell: pwsh
+      env:
+        ISL_BASE: https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_4/Files/Languages/Unofficial
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $langs = @{
+          'ChineseSimplified.isl'  = '7d544b9bb1d142cfa11f2e5d3cc8abe2e55f8e066c5124e3772675aa236e1278'
+          'ChineseTraditional.isl' = 'ab22b0ebf82969d1c9a7208e0e9f60e5119c0c95b9dacc00eb8e5582c7d3c604'
+          'Vietnamese.isl'         = '826bc509b612d96ccfec89b81956640a3b56b547d194404e5ff95ae1a85babf0'
+        }
+        $dir = Join-Path (Split-Path $env:ISCC -Parent) 'Languages'
+        foreach ($name in $langs.Keys) {
+          $out = Join-Path $dir $name
+          Invoke-WebRequest -Uri "$env:ISL_BASE/$name" -OutFile $out -UseBasicParsing
+          $hash = (Get-FileHash -Path $out -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $langs[$name]) { Remove-Item $out -Force; throw "$name SHA-256 mismatch: $hash" }
+        }
+        # From here on arke.iss fails the build when any language file it lists is missing.
+        "ARKE_REQUIRE_ALL_LANGUAGES=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
