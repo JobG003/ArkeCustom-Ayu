@@ -55,7 +55,7 @@ pub enum Look {
     Subtle,
 }
 
-type Handler<E> = Rc<dyn Fn(&E, &mut Window, &mut App)>;
+pub(crate) type Handler<E> = Rc<dyn Fn(&E, &mut Window, &mut App)>;
 
 /// A divider that is dragged: see the module docs. Built with the owner's callbacks
 /// (`cx.listener(..)`), then [`Splitter::render`]ed from the hit area and the line the owner
@@ -283,7 +283,7 @@ fn line_color(look: LineColor) -> impl IntoElement {
 
 /// While a drag is under way: the resize cursor all over the window, and the moves and the
 /// release wherever they happen, heard before any element can stop them.
-fn drag_listeners(
+pub(crate) fn drag_listeners(
     id: ElementId,
     cursor: CursorStyle,
     on_drag: Option<Handler<MouseMoveEvent>>,

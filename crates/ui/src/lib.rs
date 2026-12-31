@@ -27,6 +27,7 @@ pub mod a11y;
 pub mod assets;
 pub mod chrome;
 pub mod components;
+pub mod dya_ui;
 pub mod file_art;
 pub mod keynav;
 #[cfg(target_os = "linux")]

@@ -428,10 +428,11 @@ fn context_menu_items_selection_and_keyboard(cx: &mut TestAppContext) {
     // The bottom is a row of icon buttons (like the Windows 11 menu), with "Show more options"
     // above it.
     let icon_row = format!(
-        "[{} {} {} {}]",
+        "[{} {} {} {} {}]",
         t!("menu.cut"),
         t!("menu.copy"),
         t!("menu.rename"),
+        t!("menu.remark"),
         t!("menu.delete")
     );
     assert_eq!(labels.last(), Some(&icon_row));

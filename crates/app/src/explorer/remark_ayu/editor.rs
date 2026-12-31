@@ -24,13 +24,20 @@ use crate::explorer::Explorer;
 use gpui::{anchored, deferred, point, px};
 
 #[cfg(has_remark_ayu)]
+use gpui::{MouseDownEvent, MouseMoveEvent, Pixels, Point, Size};
+
+#[cfg(has_remark_ayu)]
 use crate::components::{Button, Dialog, DialogButtons, DialogWidth};
 #[cfg(has_remark_ayu)]
 use crate::explorer::AppEvent;
 #[cfg(has_remark_ayu)]
+use crate::splitter::DragEnd;
+#[cfg(has_remark_ayu)]
 use crate::text_input::{InputEvent, TextInput};
 #[cfg(has_remark_ayu)]
 use crate::theme;
+#[cfg(has_remark_ayu)]
+use arke_ui::dya_ui;
 // `t!` comes from `crate::texts` (`#[macro_use]`): 0.15.2 replaced the old i18n macro with it.
 
 /// The editor as the explorer holds it: one at a time, or none.
@@ -50,6 +57,10 @@ struct Open {
     has_remark: bool,
     /// 是否正在问“确定清除吗”；确认前不改文件。
     confirming_clear: bool,
+    /// 拖动：按下时的窗口坐标与当时的偏移；None 表示没在拖。
+    drag: Option<(Point<Pixels>, Point<Pixels>)>,
+    /// 面板相对居中位置的偏移，拖完保留。
+    offset: Point<Pixels>,
     /// Enter, Escape and typing, from the box.
     _events: Vec<Subscription>,
 }
@@ -76,7 +87,7 @@ impl Explorer {
         let targets = targets.to_vec();
         let (text, has_remark) = self.initial_remark_for_targets(&targets);
         let input = cx.new(|cx| {
-            let mut input = TextInput::new(String::default(), cx);
+            let mut input = TextInput::new(t!("menu.remark_placeholder").to_string(), cx);
             // Wrap a long remark onto rows, left-aligned, so the whole note is readable while it
             // is written instead of scrolling sideways in one line. Enter still saves (the text
             // stays one line); the box grows to REMARK_MAX_LINES rows, then scrolls inside.
@@ -99,6 +110,8 @@ impl Explorer {
             input,
             has_remark,
             confirming_clear: false,
+            drag: None,
+            offset: point(px(0.), px(0.)),
             _events: events,
         });
         cx.notify();
@@ -123,13 +136,11 @@ impl Explorer {
         let mut all_same = true;
         let mut first: Option<Option<&str>> = None;
         for (path, _) in targets {
-            if path.parent() != Some(model.path.as_path()) {
-                return (String::new(), false);
-            }
-            let Some(name) = path.file_name() else {
+            // A direct entry, or a nested row of the tree: the sheet keys both by the name the
+            // row has in this folder (`QQ\ChatLog` for a nested row).
+            let Some(name) = super::row_name(path, &model.path) else {
                 return (String::new(), false);
             };
-            let name = name.to_string_lossy();
             let note = notes
                 .get(name.as_ref())
                 .map(|text| text.as_ref())
@@ -274,6 +285,8 @@ impl Explorer {
         let focused = focus.is_focused(window);
         let input = open.input.clone();
         let count = open.targets.len();
+        let dragging = open.drag.is_some();
+        let offset = open.offset;
         let target_label = if let [(path, _)] = open.targets.as_slice() {
             path.display().to_string()
         } else {
@@ -385,27 +398,48 @@ impl Explorer {
             .width(DialogWidth::Form)
             .viewport(window.viewport_size())
             .focus_scope(&focus)
+            // 焦点在哪个按钮上都一样：Esc 走我们自己的键，关掉编辑框，不保存。
+            .key_context(dya_ui::DYA_REMARK_DIALOG)
+            .on_action(cx.listener(|this, _: &dya_ui::DyaRemarkEsc, _, cx| {
+                this.cancel_remark_editor(cx);
+            }))
+            .offset(offset)
+            .title_drag(
+                "remark-editor-title",
+                dragging,
+                cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                    if let Some(open) = this.remark_editor.open.as_mut() {
+                        open.drag = Some((e.position, open.offset));
+                        cx.notify();
+                    }
+                }),
+                cx.listener(|this, e: &MouseMoveEvent, window, cx| {
+                    if let Some(open) = this.remark_editor.open.as_mut()
+                        && let Some((from, start)) = open.drag
+                    {
+                        open.offset = clamp_offset(
+                            point(
+                                start.x + e.position.x - from.x,
+                                start.y + e.position.y - from.y,
+                            ),
+                            window.viewport_size(),
+                        );
+                        cx.notify();
+                    }
+                }),
+                cx.listener(|this, _: &DragEnd, _, cx| {
+                    if let Some(open) = this.remark_editor.open.as_mut() {
+                        open.drag = None;
+                        cx.notify();
+                    }
+                }),
+            )
             .on_dismiss(cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
                 this.cancel_remark_editor(cx);
             }))
-            .child(
-                div()
-                    .text_size(theme::fs_12())
-                    .text_color(theme::text_muted())
-                    .truncate()
-                    .child(target_label),
-            )
+            .child(dya_ui::caption(target_label))
             .child(field)
-            .child(
-                div()
-                    .text_size(theme::fs_12())
-                    .text_color(if confirming {
-                        theme::danger()
-                    } else {
-                        theme::text_muted()
-                    })
-                    .child(hint),
-            )
+            .child(dya_ui::hint(hint, confirming))
             .buttons(buttons);
         Some(
             deferred(anchored().position(point(px(0.), px(0.))).child(dialog))
@@ -413,6 +447,17 @@ impl Explorer {
                 .into_any_element(),
         )
     }
+}
+
+/// 把拖动后的位置限制在窗口里：面板离中心最远到半个窗口减去一点边，别拖出去找不回来。
+#[cfg(has_remark_ayu)]
+fn clamp_offset(offset: Point<Pixels>, viewport: Size<Pixels>) -> Point<Pixels> {
+    let lim_x = (viewport.width / 2.0 - px(160.0)).max(px(0.0));
+    let lim_y = (viewport.height / 2.0 - px(120.0)).max(px(0.0));
+    point(
+        offset.x.clamp(-lim_x, lim_x),
+        offset.y.clamp(-lim_y, lim_y),
+    )
 }
 
 /// Without the remark module in the tree there is nothing to write.

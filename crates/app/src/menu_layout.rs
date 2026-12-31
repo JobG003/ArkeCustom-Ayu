@@ -67,7 +67,7 @@ pub(crate) const ENTRIES: [&str; ENTRY_DEFS.len()] = {
 
 /// The entries that are buttons of the icon row as built, and can be rows instead. While the row has
 /// no other, its buttons have their names under them ([`Plan::names_buttons`]).
-pub(crate) const BUTTONS: [&str; 4] = ["cut", "copy", "rename", "delete"];
+pub(crate) const BUTTONS: [&str; 5] = ["cut", "copy", "rename", "remark", "delete"];
 
 /// Whether the entry `key` can be a button of the icon row (#2350): one click, with an icon.
 pub(crate) fn can_be_button(key: &str) -> bool {
@@ -123,6 +123,7 @@ pub(crate) const DEFAULT: [&str; 62] = [
     "icon:cut",
     "icon:copy",
     "icon:rename",
+    "icon:remark",
     "icon:delete",
     "open",
     "open_as_folder",
@@ -174,7 +175,6 @@ pub(crate) const DEFAULT: [&str; 62] = [
     "relative_path",
     "reveal",
     "properties",
-    "remark",
     "clear_remark",
     "export_remarks",
     "import_remarks",
@@ -383,7 +383,26 @@ pub(crate) fn resolve(stored: &[String], own: &[&'static str], pinned: &[String]
         }
     }
     add_above_more(&mut layout, own, pinned);
+    // 旧布局里“备注”是一条普通行；现在它是图标行里的按钮，旧布局跟着改，用户不必重排。
+    upgrade_remark_button(&mut layout);
     layout
+}
+
+/// 旧布局里的“备注”行改到图标行里：删掉普通行，按图标行按钮的顺序放到“删除”前。
+fn upgrade_remark_button(layout: &mut Vec<Token>) {
+    let Some(at) = layout.iter().position(|t| *t == Token::Entry("remark")) else {
+        return;
+    };
+    layout.remove(at);
+    if layout.iter().any(|t| matches!(t, Token::Icon("remark"))) {
+        return;
+    }
+    let at = layout
+        .iter()
+        .position(|t| *t == Token::Icon("delete"))
+        .or_else(|| layout.iter().position(|t| matches!(t, Token::Icon(_))))
+        .unwrap_or(0);
+    layout.insert(at, Token::Icon("remark"));
 }
 
 /// Puts each of the user's commands `own` and of the commands `pinned` that `layout` lacks right
@@ -1214,7 +1233,7 @@ mod tests {
     }
 
     /// A folder's menu, shortened, as built.
-    const FOLDER: [Row; 18] = [
+    const FOLDER: [Row; 17] = [
         ("Open", Some("open")),
         ("New tab", Some("new_tab")),
         ("—", Some("-")),
@@ -1227,7 +1246,6 @@ mod tests {
         ("—", Some("-")),
         ("Copy path", Some("copy_path")),
         ("Properties", Some("properties")),
-        ("Remark", Some("remark")),
         ("Clear remark", Some("clear_remark")),
         ("Export remarks", Some("export_remarks")),
         ("Import remarks", Some("import_remarks")),
@@ -1236,7 +1254,7 @@ mod tests {
     ];
 
     /// The blank space's menu, shortened, as built.
-    const BACKGROUND: [Row; 13] = [
+    const BACKGROUND: [Row; 12] = [
         ("New", Some("new")),
         ("Paste", Some("paste")),
         ("Undo", Some("undo")),
@@ -1246,7 +1264,6 @@ mod tests {
         ("—", Some("-")),
         ("Copy path", Some("copy_path")),
         ("Properties", Some("properties")),
-        ("Remark", Some("remark")),
         ("Clear remark", Some("clear_remark")),
         ("Export remarks", Some("export_remarks")),
         ("Import remarks", Some("import_remarks")),
@@ -1342,8 +1359,8 @@ mod tests {
         stored.extend(BUTTONS.map(|key| format!("icon:{key}")));
         let tokens = resolve(&stored, &pinned);
         assert_eq!(
-            written(&tokens[..7]),
-            "icon:pin:A icon:copy_path icon:cut icon:copy icon:rename icon:delete open"
+            written(&tokens[..8]),
+            "icon:pin:A icon:copy_path icon:cut icon:copy icon:rename icon:remark icon:delete open"
         );
         assert_eq!(tokens[0].pin(), Some("A"));
         assert_eq!(tokens[0].as_row(), Token::Pin("A".into()));
@@ -1478,12 +1495,12 @@ mod tests {
         let layout = of_menu(BACKGROUND.iter().map(slot), &texts(&["A"]));
         assert_eq!(
             written(&layout),
-            "icon:cut icon:copy icon:rename icon:delete open open_as_folder new_tab \
+            "icon:cut icon:copy icon:rename icon:remark icon:delete open open_as_folder new_tab \
              - new_folder new paste paste_shortcut undo search_folder - view \
              - extract - set_background - import_settings - archive move_new_folder - panes \
              - new_window open_split paste_into target open_with pin move_place move_group \
              rename_place hide_place disconnect eject format cleanup search_network forget secure terminal tags shelf cloud \
-             copy_path relative_path reveal properties remark clear_remark export_remarks import_remarks \
+             copy_path relative_path reveal properties clear_remark export_remarks import_remarks \
              - pin:A more_options - remove_recent"
         );
         let built: Vec<&str> = BACKGROUND.iter().map(|(label, _)| *label).collect();
@@ -1547,7 +1564,6 @@ mod tests {
                 "Terminal",
                 "—",
                 "Properties",
-                "Remark",
                 "Clear remark",
                 "Export remarks",
                 "Import remarks",
@@ -1583,7 +1599,6 @@ mod tests {
                 "—",
                 "Copy path",
                 "Properties",
-                "Remark",
                 "Clear remark",
                 "Export remarks",
                 "Import remarks"
@@ -1921,11 +1936,12 @@ mod tests {
         order.insert(0, properties);
         let tokens = from_old_order(&order);
         assert_eq!(
-            tokens[..8],
+            tokens[..9],
             texts(&[
                 "icon:cut",
                 "icon:copy",
                 "icon:rename",
+                "icon:remark",
                 "icon:delete",
                 "properties",
                 "open",

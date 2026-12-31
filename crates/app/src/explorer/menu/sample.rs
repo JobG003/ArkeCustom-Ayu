@@ -592,6 +592,7 @@ fn buttons(rename: bool) -> MenuEntry {
         button(C::Cut, true),
         button(C::Copy, true),
         button(C::Rename, rename),
+        button(C::Remark, true),
         button(C::Delete, true),
     ])
 }
@@ -778,7 +779,6 @@ fn background() -> Vec<MenuEntry> {
         MenuEntry::Separator,
         more_options(),
         MenuEntry::Separator,
-        row(C::Remark),
         row(C::ClearRemark),
         row(C::ExportRemarks),
         row(C::ImportRemarks),

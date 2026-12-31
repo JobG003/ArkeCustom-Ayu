@@ -366,6 +366,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
     tagging::bind_keys(cx);
     conflict_dialog::bind_keys(cx);
     menu::bind_keys(cx);
+    arke_ui::dya_ui::bind_keys(cx);
 }
 
 /// Items that fit are filtered on the UI thread, which avoids an extra frame of flicker. Pages that

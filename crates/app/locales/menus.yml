@@ -4188,6 +4188,24 @@ access.delete:
   uk: В
   sk: O
   cs: O
+access.remark:
+  en: "E"
+  zh-TW: "E"
+  zh-CN: "E"
+  de: "N"
+  es: "E"
+  pt-BR: "E"
+  ja: "E"
+  ru: "E"
+  fr: "E"
+  ko: "E"
+  th: "E"
+  vi: E
+  it: N
+  pl: E
+  uk: E
+  sk: E
+  cs: E
 access.paste_shortcut:
   en: "S"
   zh-TW: "S"
@@ -5489,6 +5507,24 @@ menu.remark_save:
   uk: "Зберегти"
   sk: Uložiť
   cs: Uložit
+menu.remark_placeholder:
+  en: "Type a remark…"
+  zh-TW: "輸入備註…"
+  zh-CN: "输入备注…"
+  de: "Notiz eingeben…"
+  es: "Escribe una nota…"
+  pt-BR: "Digite uma nota…"
+  ja: "備考を入力…"
+  ru: "Введите заметку…"
+  fr: "Saisissez une note…"
+  ko: "메모를 입력…"
+  th: "พิมพ์บันทึก…"
+  vi: "Nhập ghi chú…"
+  it: "Scrivi una nota…"
+  pl: "Wpisz notatkę…"
+  uk: "Введіть нотатку…"
+  sk: "Zadajte poznámku…"
+  cs: "Zadejte poznámku…"
 menu.remark_hint:
   en: "Enter saves, Esc closes. Use Clear remark to remove the remark."
   zh-TW: "Enter 儲存，Esc 關閉。清除備註請按「清除備註」。"

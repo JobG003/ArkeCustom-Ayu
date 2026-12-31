@@ -215,6 +215,9 @@ pub(crate) struct Remarks {
     /// folder only grows a few times a second and the names are not gone through before every frame.
     scanned: usize,
     scanned_version: Option<u64>,
+    /// The tree revision the names were last checked at: expanding a folder adds its rows to
+    /// the list (named by their path from this folder), and their remarks are read as well.
+    scanned_tree: u64,
     /// The read of the names that arrived after the sheet, running now.
     reading: bool,
     /// Counts the sheets read: the sort records which one it used.
@@ -346,6 +349,7 @@ impl Explorer {
             self.remarks.reading = false;
             self.remarks.scanned = 0;
             self.remarks.scanned_version = None;
+            self.remarks.scanned_tree = 0;
             if self
                 .remarks
                 .sheet
@@ -439,6 +443,7 @@ impl Explorer {
                     });
                     this.remarks.scanned = 0;
                     this.remarks.scanned_version = None;
+                    this.remarks.scanned_tree = 0;
                     this.remarks.reading = true;
                     log::info!("remark: folder {generation} visible rows ready");
                     cx.notify();
@@ -549,9 +554,20 @@ impl Explorer {
         let Some(model) = &self.model else { return };
         let generation = model.generation;
         let version = model.version;
-        let count = model.entries.len();
+        let tree = self.tree_revision();
+        // The folder's own rows: the plain listing, or the tree's nested rows when folders are
+        // expanded. A nested row is named by its path from this folder (`dir.join` reads it the
+        // same way), so it is looked up in the sheet and read like any other row. A filtered or
+        // searched list is deliberately left out: it is only part of the folder, and dropping the
+        // names it doesn't show would throw away remarks the folder still has.
+        let entries = self
+            .tree_view()
+            .unwrap_or_else(|| Arc::clone(&model.entries));
+        let count = entries.len();
         if self.remarks.reading
-            || (self.remarks.scanned == count && self.remarks.scanned_version == Some(version))
+            || (self.remarks.scanned == count
+                && self.remarks.scanned_version == Some(version)
+                && self.remarks.scanned_tree == tree)
         {
             return;
         }
@@ -568,18 +584,18 @@ impl Explorer {
         // changes on a rename or replacement even when the entry count stays the same.
         self.remarks.scanned = count;
         self.remarks.scanned_version = Some(version);
+        self.remarks.scanned_tree = tree;
         if count > NEWCOMERS_MAX {
             return;
         }
-        let current_names: HashSet<Arc<str>> = model
-            .entries
+        let current_names: HashSet<Arc<str>> = entries
             .iter()
             .map(|entry| Arc::clone(&entry.name))
             .collect();
         let removed = known.len() != current_names.len();
         let dir = model.path.clone();
         let mut missing: Vec<(Arc<str>, bool)> = Vec::new();
-        for entry in model.entries.iter() {
+        for entry in entries.iter() {
             if !known.contains(&entry.name) {
                 missing.push((Arc::clone(&entry.name), entry.is_dir_like()));
             }
@@ -698,14 +714,10 @@ impl Explorer {
         }
         let mut targets: Vec<(Arc<str>, PathBuf)> = Vec::new();
         for path in paths {
-            let same_parent = path.parent().is_some_and(|parent| {
-                parent == dir
-                    || parent
-                        .to_string_lossy()
-                        .eq_ignore_ascii_case(&dir.to_string_lossy())
-            });
-            if same_parent && let Some(name) = path.file_name().and_then(|name| name.to_str()) {
-                targets.push((Arc::from(name), path));
+            // A row of the folder on screen: an entry of it, or a nested row of the tree, which
+            // is named by its path from this folder. `dir.join(rel)` reads it the same way.
+            if let Some(rel) = row_name(&path, &dir) {
+                targets.push((rel, path));
             }
         }
         if targets.is_empty() {
@@ -958,6 +970,7 @@ impl Explorer {
         self.remarks.asking = None;
         self.remarks.scanned = 0;
         self.remarks.scanned_version = None;
+        self.remarks.scanned_tree = 0;
         self.remarks.reading = false;
         self.remarks.view.replace(None);
         self.ensure_remarks(cx);
@@ -1279,6 +1292,27 @@ impl Explorer {
 /// One path's current remark, for the properties window.
 pub(crate) fn comment_for_path(path: &Path, is_dir: bool) -> String {
     cached_comment(path, is_dir)
+}
+
+/// `path` as a row of the folder `dir` names it: an entry's own name for a direct child, or the
+/// path from `dir` for a nested row of the tree (`QQ\ChatLog`), which is how the sheet keys it.
+/// `None` when `path` is not inside `dir`. Compared by components first, then by text, because the
+/// drive letter can be spelled in either case on Windows.
+pub(super) fn row_name(path: &Path, dir: &Path) -> Option<Arc<str>> {
+    if let Ok(rel) = path.strip_prefix(dir) {
+        let rel = rel.to_string_lossy().into_owned();
+        return (!rel.is_empty()).then(|| Arc::from(rel));
+    }
+    let full = path.to_string_lossy();
+    let mut prefix = dir.to_string_lossy().into_owned();
+    if !prefix.ends_with(std::path::MAIN_SEPARATOR) {
+        prefix.push(std::path::MAIN_SEPARATOR);
+    }
+    if !full.get(..prefix.len())?.eq_ignore_ascii_case(&prefix) {
+        return None;
+    }
+    let rel = full.get(prefix.len()..)?;
+    (!rel.is_empty()).then(|| Arc::from(rel))
 }
 
 /// Sorts by the remark column: remarks without text come last in either direction, then the

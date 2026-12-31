@@ -1066,7 +1066,6 @@ impl Explorer {
                 C::RevealInExplorer,
             ),
             item(lab("props", t!("menu.properties")), KEYED, C::Properties),
-            item(lab("remark", t!("menu.remark")), KEYED, C::Remark),
             item(lab("clear_remark", t!("menu.clear_remark")), KEYED, C::ClearRemark),
             MenuEntry::Separator,
             more_options(),
@@ -1078,6 +1077,7 @@ impl Explorer {
                     // Works on multiple items too: renames all selected to "name (1)",
                     // "name (2)", ...
                     action(lab("rename", t!("menu.rename")), C::Rename, true),
+                    action(lab("remark", t!("menu.remark")), C::Remark, true),
                 ]
                 .into_iter()
                 // The shelf's list deletes nothing: Delete takes items off it.

@@ -7,14 +7,15 @@
 
 use gpui::{
     AnimationExt as _, AnyElement, App, ElementId, FocusHandle, Interactivity, KeyBinding,
-    MouseButton, MouseDownEvent, Pixels, Role, SharedString, Size, Stateful, StyleRefinement,
-    Window, actions, div, prelude::*, svg,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Role, SharedString, Size,
+    Stateful, StyleRefinement, Window, actions, div, prelude::*, svg,
 };
 
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::chrome::ChromeExt as _;
 use crate::motion;
+use crate::splitter::{DragEnd, Handler, drag_listeners};
 use crate::theme::{self, UiFont as _};
 
 actions!(
@@ -104,6 +105,15 @@ pub enum DialogWidth {
 /// What a press on the veil runs (cancelling the dialog).
 type DismissHandler = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 
+/// 标题栏的拖动：按下开始，移动跟随，松开结束。
+struct TitleDrag {
+    id: ElementId,
+    dragging: bool,
+    on_start: Handler<MouseDownEvent>,
+    on_drag: Handler<MouseMoveEvent>,
+    on_end: Handler<DragEnd>,
+}
+
 /// A dialog: a veil over the whole window (or what the caller places it in) that takes every
 /// press, and centered on it the panel: the title, a muted message, the content given with
 /// `.child(...)`, and its buttons ([`super::DialogButtons`], whose buttons are Tab stops) at the
@@ -131,6 +141,8 @@ pub struct Dialog {
     leaving: Option<ElementId>,
     appear: bool,
     veil_id: ElementId,
+    title_drag: Option<TitleDrag>,
+    offset: Option<Point<Pixels>>,
 }
 
 impl Dialog {
@@ -150,6 +162,8 @@ impl Dialog {
             leaving: None,
             appear: true,
             veil_id: SharedString::from(format!("{id}-veil")).into(),
+            title_drag: None,
+            offset: None,
         }
     }
 
@@ -215,6 +229,32 @@ impl Dialog {
         self.appear = appear;
         self
     }
+
+    /// 标题栏可拖动：按下时调用 `on_start`，指针移动时 `on_drag`，松开时 `on_end`。
+    /// `dragging` 为真时整个窗口都在听鼠标，指针离开标题栏拖动也不断。
+    pub fn title_drag(
+        mut self,
+        id: &'static str,
+        dragging: bool,
+        on_start: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+        on_drag: impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static,
+        on_end: impl Fn(&DragEnd, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.title_drag = Some(TitleDrag {
+            id: ElementId::from(id),
+            dragging,
+            on_start: std::rc::Rc::new(on_start),
+            on_drag: std::rc::Rc::new(on_drag),
+            on_end: std::rc::Rc::new(on_end),
+        });
+        self
+    }
+
+    /// 面板相对居中位置的偏移：拖过之后停在这里。
+    pub fn offset(mut self, offset: Point<Pixels>) -> Self {
+        self.offset = Some(offset);
+        self
+    }
 }
 
 impl InteractiveElement for Dialog {
@@ -235,6 +275,41 @@ impl ParentElement for Dialog {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         self.children.extend(elements);
     }
+}
+
+/// 标题栏：不能拖时就是标题本身；能拖时整条标题栏按下就开始拖。
+fn title_bar(title: SharedString, drag: Option<TitleDrag>) -> AnyElement {
+    let title = theme::type_dialog_title(div().flex_none()).child(title);
+    let Some(drag) = drag else {
+        return title.into_any_element();
+    };
+    let TitleDrag {
+        id,
+        dragging,
+        on_start,
+        on_drag,
+        on_end,
+    } = drag;
+    let start = on_start.clone();
+    div()
+        .flex_none()
+        .capture_any_mouse_down(move |e, window, cx| {
+            if e.button != MouseButton::Left {
+                return;
+            }
+            start(e, window, cx);
+            window.refresh();
+        })
+        .when(dragging, |d| {
+            d.child(drag_listeners(
+                id.clone(),
+                gpui::CursorStyle::PointingHand,
+                Some(on_drag.clone()),
+                Some(on_end.clone()),
+            ))
+        })
+        .child(title)
+        .into_any_element()
 }
 
 /// `buttons` of a dialog that waits for an answer, moving the pointer to its default button as it
@@ -267,6 +342,8 @@ impl RenderOnce for Dialog {
             leaving,
             appear,
             veil_id,
+            title_drag,
+            offset,
         } = self;
         let out = leaving.is_some();
         // The caller's styles refine the panel's own.
@@ -303,7 +380,7 @@ impl RenderOnce for Dialog {
             .ui_font()
             .text_size(theme::fs_14())
             .text_color(theme::text())
-            .child(theme::type_dialog_title(div().flex_none()).child(title))
+            .child(title_bar(title, title_drag))
             .children(message.map(|message| {
                 div()
                     .flex_none()
@@ -311,7 +388,10 @@ impl RenderOnce for Dialog {
                     .child(message)
             }))
             .children(children)
-            .children(buttons.map(|buttons| snapping(buttons, out, window, cx)));
+            .children(buttons.map(|buttons| snapping(buttons, out, window, cx)))
+            .when_some(offset, |d, offset| {
+                d.relative().left(offset.x).top(offset.y)
+            });
         panel.style().refine(&refine);
         let veil = div()
             .id(veil_id)
